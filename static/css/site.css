@@ -9,6 +9,11 @@ body {
   border-radius: 0.25rem;
 }
 
+.chart-box {
+  position: relative;
+  height: 280px;
+}
+
 @media print {
   nav,
   .no-print {

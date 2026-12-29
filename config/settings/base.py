@@ -19,6 +19,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "dealership",
+    "analytics",
 ]
 
 MIDDLEWARE = [
@@ -75,6 +76,8 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+ANALYTICS_DB_PATH = env.path("ANALYTICS_DB_PATH", default=BASE_DIR / "data" / "analytics.duckdb")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

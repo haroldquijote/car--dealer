@@ -1,0 +1,228 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">Reports</h1>
+  {% if warehouse_ready %}
+    <span class="text-muted small">Last refreshed: {{ last_refreshed }} UTC</span>
+  {% endif %}
+</div>
+
+{% if not warehouse_ready %}
+  <div class="alert alert-info">
+    Reports are not ready yet. Run <code>python manage.py refresh_analytics</code> to build them.
+  </div>
+{% else %}
+<div class="row row-cols-1 row-cols-md-3 row-cols-xl-6 g-3 mb-4">
+  <div class="col">
+    <div class="card h-100 text-center">
+      <div class="card-body p-3">
+        <div class="text-muted text-uppercase small">Total sales</div>
+        <div class="fs-5 fw-bold">{{ kpis.total_revenue }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 text-center">
+      <div class="card-body p-3">
+        <div class="text-muted text-uppercase small">Cars sold</div>
+        <div class="fs-5 fw-bold">{{ kpis.units_sold }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 text-center">
+      <div class="card-body p-3">
+        <div class="text-muted text-uppercase small">Average price</div>
+        <div class="fs-5 fw-bold">{{ kpis.avg_sale_price }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 text-center">
+      <div class="card-body p-3">
+        <div class="text-muted text-uppercase small">Average discount</div>
+        <div class="fs-5 fw-bold">{{ kpis.avg_discount_pct }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 text-center">
+      <div class="card-body p-3">
+        <div class="text-muted text-uppercase small">Available cars</div>
+        <div class="fs-5 fw-bold">{{ kpis.available_units }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 text-center">
+      <div class="card-body p-3">
+        <div class="text-muted text-uppercase small">Available stock value</div>
+        <div class="fs-5 fw-bold">{{ kpis.available_value }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-8">
+    <div class="card h-100">
+      <div class="card-body">
+        <h2 class="h6">Monthly sales</h2>
+        <div class="chart-box">
+          <canvas id="monthly-chart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <h2 class="h6">Sales by brand</h2>
+        <div class="chart-box">
+          <canvas id="brand-chart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-body">
+        <h2 class="h6">Inventory by status</h2>
+        <div class="chart-box">
+          <canvas id="inventory-chart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-body">
+        <h2 class="h6">Agent leaderboard</h2>
+        <div class="table-responsive">
+          <table class="table table-sm table-striped align-middle mb-0">
+            <thead>
+              <tr>
+                <th>Agent</th>
+                <th>Manager</th>
+                <th class="text-end">Customers</th>
+                <th class="text-end">Sales</th>
+                <th class="text-end">Revenue</th>
+                <th class="text-end">Avg price</th>
+                <th class="text-end">Avg discount</th>
+              </tr>
+            </thead>
+            <tbody>
+            {% for row in agent_rows %}
+              <tr>
+                <td>{{ row.agent_name }}{% if not row.is_active %} <span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
+                <td>{{ row.manager_name }}</td>
+                <td class="text-end">{{ row.customer_count }}</td>
+                <td class="text-end">{{ row.sales_count }}</td>
+                <td class="text-end">{{ row.revenue }}</td>
+                <td class="text-end">{{ row.avg_sale_price }}</td>
+                <td class="text-end">{{ row.avg_discount_pct }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{{ chart_data|json_script:"chart-data" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const data = JSON.parse(document.getElementById("chart-data").textContent);
+    const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+
+    new Chart(document.getElementById("monthly-chart"), {
+      data: {
+        labels: data.monthly.labels,
+        datasets: [
+          {
+            type: "bar",
+            label: "Revenue",
+            data: data.monthly.revenue,
+            backgroundColor: "rgba(13, 110, 253, 0.6)",
+            yAxisID: "y",
+          },
+          {
+            type: "line",
+            label: "Units sold",
+            data: data.monthly.units,
+            borderColor: "rgba(25, 135, 84, 1)",
+            backgroundColor: "rgba(25, 135, 84, 1)",
+            tension: 0.25,
+            yAxisID: "y1",
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: { beginAtZero: true, ticks: { callback: (value) => numberFormat.format(value) } },
+          y1: {
+            beginAtZero: true,
+            position: "right",
+            grid: { drawOnChartArea: false },
+            ticks: { precision: 0 },
+          },
+        },
+      },
+    });
+
+    new Chart(document.getElementById("brand-chart"), {
+      type: "doughnut",
+      data: {
+        labels: data.by_make.labels,
+        datasets: [{ data: data.by_make.revenue }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: (context) => `${context.label}: ${numberFormat.format(context.parsed)}`,
+            },
+          },
+        },
+      },
+    });
+
+    new Chart(document.getElementById("inventory-chart"), {
+      type: "bar",
+      data: {
+        labels: data.inventory.labels,
+        datasets: [
+          {
+            label: "Units",
+            data: data.inventory.units,
+            backgroundColor: [
+              "rgba(25, 135, 84, 0.7)",
+              "rgba(255, 193, 7, 0.7)",
+              "rgba(108, 117, 125, 0.7)",
+            ],
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        indexAxis: "y",
+        scales: { x: { beginAtZero: true, ticks: { precision: 0 } } },
+        plugins: { legend: { display: false } },
+      },
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}

@@ -9,7 +9,7 @@ engineering, and DevOps.
 | Discipline | Artifacts |
 |---|---|
 | Software engineering | `dealership/` Django app: Manager, Agent, Customer, Car, CarPhoto, Sale; staff CRUD; services; tests |
-| Data engineering | (planned) analytics ETL + DuckDB marts + `/reports/` dashboard |
+| Data engineering | `analytics/` package (DuckDB marts + ETL), `refresh_analytics` command, `/reports/` dashboard |
 | DevOps | (planned) Dockerfile + compose, GitHub Actions, backups/restore, AWS phase last |
 
 ## Status
@@ -17,7 +17,7 @@ engineering, and DevOps.
 - [x] Phase 1a: project skeleton (settings, app shell, templates, smoke tests)
 - [x] Phase 1b: models + migrations + admin + seed_demo
 - [x] Phase 1c: staff UI (dashboard, cars + photos, sales, customers)
-- [ ] Phase 2: analytics ETL + DuckDB marts + reports dashboard
+- [x] Phase 2: analytics ETL + DuckDB marts + reports dashboard
 - [ ] Phase 3: Docker, CI, GHCR, self-hosted runner deploy, backups
 - [ ] Phase 4: AWS Free plan (EC2 + RDS via Terraform)
 
@@ -26,8 +26,10 @@ engineering, and DevOps.
 ```
 config/          Django project (settings/base, dev, prod; urls; wsgi)
 dealership/      Main Django app (models, views, templates, tests, commands)
-templates/       Global templates (base, registration, dealership)
+analytics/       Analytics app (DuckDB ETL, report queries, /reports/ view, refresh_analytics command)
+templates/       Global templates (base, registration, dealership, analytics)
 static/          Static assets
+data/            Generated report database (analytics.duckdb), gitignored
 ```
 
 ## Quickstart (PowerShell)
@@ -36,9 +38,10 @@ static/          Static assets
 .\.venv\Scripts\Activate.ps1
 python manage.py migrate
 python manage.py seed_demo
+python manage.py refresh_analytics
 python manage.py createsuperuser
 python manage.py runserver
-python manage.py test dealership
+python manage.py test dealership analytics
 ruff check .
 ```
 
@@ -52,3 +55,4 @@ Copy `.env.example` to `.env` and set a real `SECRET_KEY` for anything beyond lo
 | `DATABASE_URL` | Database connection (sqlite locally, Postgres in prod) | `sqlite:///db.sqlite3` |
 | `ALLOWED_HOSTS` | Comma-separated hosts (prod) | `localhost,127.0.0.1` |
 | `LOG_LEVEL` | Root log level (prod) | `INFO` |
+| `ANALYTICS_DB_PATH` | DuckDB report database file (gitignored) | `data/analytics.duckdb` |
