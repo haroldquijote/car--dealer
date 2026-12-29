@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Cars{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">Cars</h1>
+  <a class="btn btn-primary" href="{% url 'dealership:car_create' %}">Add car</a>
+</div>
+
+<form method="get" class="row g-2 align-items-end mb-3">
+  <div class="col-md-5">
+    <label for="id_q" class="form-label">Search</label>
+    <input type="text" name="q" id="id_q" value="{{ query }}" class="form-control" placeholder="Make, model, VIN, or color">
+  </div>
+  <div class="col-md-3">
+    <label for="id_status" class="form-label">Status</label>
+    <select name="status" id="id_status" class="form-select">
+      <option value="">All</option>
+      {% for value, label in status_choices %}
+        <option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-md-2">
+    <button type="submit" class="btn btn-outline-secondary w-100">Filter</button>
+  </div>
+</form>
+
+{% if cars %}
+<div class="table-responsive">
+  <table class="table table-striped align-middle">
+    <thead>
+      <tr><th>Photo</th><th>Car</th><th>VIN</th><th>Price</th><th>Status</th><th></th></tr>
+    </thead>
+    <tbody>
+    {% for car in cars %}
+      <tr>
+        <td>
+          {% for photo in car.photos.all %}
+            {% if forloop.first %}
+              <img src="{{ photo.image.url }}" alt="{{ car }}" class="car-thumb">
+            {% endif %}
+          {% empty %}
+            <span class="text-muted small">No photo</span>
+          {% endfor %}
+        </td>
+        <td><a href="{% url 'dealership:car_detail' pk=car.pk %}">{{ car.make }} {{ car.model }} ({{ car.year }})</a></td>
+        <td><code>{{ car.vin }}</code></td>
+        <td>{{ car.price|floatformat:2 }}</td>
+        <td><span class="badge text-bg-{% if car.status == 'available' %}success{% elif car.status == 'reserved' %}warning{% else %}secondary{% endif %}">{{ car.get_status_display }}</span></td>
+        <td><a href="{% url 'dealership:car_edit' pk=car.pk %}">Edit</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-muted">No cars found.</p>
+{% endif %}
+{% endblock %}

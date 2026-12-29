@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Sale #{{ sale.pk }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">Sale #{{ sale.pk }}</h1>
+  <div class="no-print">
+    <button type="button" class="btn btn-outline-secondary" onclick="window.print()">Print</button>
+    <a class="btn btn-outline-secondary" href="{% url 'dealership:sale_list' %}">Back to sales</a>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-md-5">
+    {% if primary_photo %}
+      <img src="{{ primary_photo.image.url }}" alt="{{ sale.car }}" class="img-fluid rounded">
+    {% else %}
+      <div class="border rounded d-flex align-items-center justify-content-center text-muted p-5">No photos</div>
+    {% endif %}
+  </div>
+  <div class="col-md-7">
+    <table class="table">
+      <tbody>
+        <tr><th>Car</th><td><a href="{% url 'dealership:car_detail' pk=sale.car.pk %}">{{ sale.car }}</a></td></tr>
+        <tr><th>VIN</th><td><code>{{ sale.car.vin }}</code></td></tr>
+        <tr><th>Customer</th><td><a href="{% url 'dealership:customer_detail' pk=sale.customer.pk %}">{{ sale.customer }}</a></td></tr>
+        <tr><th>Agent</th><td>{{ sale.agent }}</td></tr>
+        <tr><th>Sale price</th><td>{{ sale.sale_price|floatformat:2 }}</td></tr>
+        <tr><th>Sold at</th><td>{{ sale.sold_at|date:"Y-m-d H:i" }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

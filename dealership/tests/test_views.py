@@ -1,0 +1,431 @@
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from dealership.forms import CarForm, CarPhotoFormSet, SaleForm
+from dealership.models import Agent, Car, CarPhoto, Customer, Manager, Sale
+from dealership.services import create_sale
+
+from .helpers import TempMediaMixin, formset_management, make_image
+
+
+class DealershipViewTestCase(TempMediaMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.manager = Manager.objects.create(name="Maria Santos")
+        self.agent = Agent.objects.create(manager=self.manager, name="Juan Dela Cruz")
+        self.other_agent = Agent.objects.create(manager=self.manager, name="Ana Reyes")
+        self.customer = Customer.objects.create(name="Carlo Ramos", agent=self.agent)
+        self.user = get_user_model().objects.create_user("staff", password="pass12345")
+        self.car = Car.objects.create(
+            vin="JTDB0000000000301",
+            make="Toyota",
+            model="Corolla",
+            year=2024,
+            price=Decimal("1350000.00"),
+        )
+        self.car.agents.add(self.agent)
+        self.client.force_login(self.user)
+
+    def car_fields(self, **overrides):
+        fields = {
+            "vin": "JM3KFBCM0L0000302",
+            "make": "Mazda",
+            "model": "CX-5",
+            "year": "2025",
+            "price": "1500000.00",
+            "color": "Red",
+            "mileage": "100",
+            "status": "available",
+            "description": "",
+            "agents": [str(self.agent.pk)],
+        }
+        fields.update(overrides)
+        return fields
+
+    def with_photos(self, fields, photos):
+        data = dict(fields)
+        data.update(formset_management("photos", total=len(photos)))
+        for index, photo in enumerate(photos):
+            data[f"photos-{index}-image"] = make_image(f"car-{index}.jpg")
+            data[f"photos-{index}-is_primary"] = "on" if photo.get("is_primary") else ""
+            data[f"photos-{index}-caption"] = photo.get("caption", "")
+            data[f"photos-{index}-position"] = str(photo.get("position", index))
+        return data
+
+
+class LoginRequiredTests(DealershipViewTestCase):
+    def test_all_views_require_login(self):
+        self.client.logout()
+        routes = [
+            reverse("dealership:home"),
+            reverse("dealership:car_list"),
+            reverse("dealership:car_create"),
+            reverse("dealership:car_detail", args=[self.car.pk]),
+            reverse("dealership:car_edit", args=[self.car.pk]),
+            reverse("dealership:sale_list"),
+            reverse("dealership:sale_create"),
+            reverse("dealership:sale_detail", args=[1]),
+            reverse("dealership:customer_list"),
+            reverse("dealership:customer_detail", args=[self.customer.pk]),
+        ]
+        for url in routes:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 302)
+                self.assertIn("/accounts/login/", response["Location"])
+
+
+class DashboardViewTests(DealershipViewTestCase):
+    def test_dashboard_shows_counts_stock_value_and_recent_sales(self):
+        Car.objects.create(
+            vin="JTDB0000000000302",
+            make="Honda",
+            model="Civic",
+            year=2023,
+            price=Decimal("900000.00"),
+            status=Car.Status.RESERVED,
+        )
+        sold_car = Car.objects.create(
+            vin="JTDB0000000000303",
+            make="Mazda",
+            model="CX-5",
+            year=2022,
+            price=Decimal("800000.00"),
+        )
+        sale = create_sale(
+            car=sold_car,
+            customer=self.customer,
+            agent=self.agent,
+            sale_price=Decimal("780000.00"),
+        )
+        response = self.client.get(reverse("dealership:home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["counts"], {"available": 1, "reserved": 1, "sold": 1})
+        self.assertEqual(response.context["stock_value"], Decimal("1350000.00"))
+        self.assertEqual(list(response.context["recent_sales"]), [sale])
+        self.assertContains(response, self.customer.name)
+        self.assertContains(response, "1,350,000.00")
+
+
+class CarListViewTests(DealershipViewTestCase):
+    def setUp(self):
+        super().setUp()
+        self.other_car = Car.objects.create(
+            vin="1HGCM82633A004352",
+            make="Honda",
+            model="Civic",
+            year=2023,
+            price=Decimal("900000.00"),
+        )
+
+    def test_lists_all_cars(self):
+        response = self.client.get(reverse("dealership:car_list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Corolla")
+        self.assertContains(response, "Civic")
+
+    def test_search_filters_by_make_model_vin_or_color(self):
+        response = self.client.get(reverse("dealership:car_list"), {"q": "corolla"})
+        self.assertContains(response, "Corolla")
+        self.assertNotContains(response, "Civic")
+
+        response = self.client.get(reverse("dealership:car_list"), {"q": "1HGCM82633A004352"})
+        self.assertContains(response, "Civic")
+        self.assertNotContains(response, "Corolla")
+
+    def test_status_filter(self):
+        self.car.status = Car.Status.RESERVED
+        self.car.save(update_fields=["status"])
+        response = self.client.get(reverse("dealership:car_list"), {"status": "reserved"})
+        self.assertEqual(response.context["status"], "reserved")
+        self.assertContains(response, "Corolla")
+        self.assertNotContains(response, "Civic")
+
+    def test_unknown_status_does_not_hide_cars(self):
+        response = self.client.get(reverse("dealership:car_list"), {"status": "bogus"})
+        self.assertContains(response, "Corolla")
+        self.assertContains(response, "Civic")
+
+
+class CarCreateViewTests(DealershipViewTestCase):
+    def test_get_renders_form(self):
+        response = self.client.get(reverse("dealership:car_create"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIsInstance(response.context["form"], CarForm)
+        self.assertIsInstance(response.context["formset"], CarPhotoFormSet)
+
+    def test_create_car_without_photos(self):
+        data = self.car_fields()
+        data.update(formset_management("photos", total=0))
+        response = self.client.post(reverse("dealership:car_create"), data)
+        new_car = Car.objects.get(vin="JM3KFBCM0L0000302")
+        self.assertRedirects(response, reverse("dealership:car_detail", args=[new_car.pk]))
+        self.assertEqual(new_car.make, "Mazda")
+        self.assertEqual(list(new_car.agents.all()), [self.agent])
+        self.assertEqual(new_car.photos.count(), 0)
+
+    def test_duplicate_vin_is_rejected(self):
+        data = self.car_fields(vin=self.car.vin)
+        data.update(formset_management("photos", total=0))
+        response = self.client.post(reverse("dealership:car_create"), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("vin", response.context["form"].errors)
+        self.assertEqual(Car.objects.count(), 1)
+
+    def test_create_car_with_primary_photo(self):
+        data = self.with_photos(self.car_fields(), [{"is_primary": True, "caption": "Front"}])
+        response = self.client.post(reverse("dealership:car_create"), data)
+        new_car = Car.objects.get(vin="JM3KFBCM0L0000302")
+        self.assertRedirects(response, reverse("dealership:car_detail", args=[new_car.pk]))
+        photo = new_car.photos.get()
+        self.assertTrue(photo.is_primary)
+        self.assertEqual(photo.caption, "Front")
+        self.assertTrue(photo.image.name.startswith("cars/"))
+
+    def test_two_primary_photos_prevent_car_creation(self):
+        data = self.with_photos(
+            self.car_fields(),
+            [{"is_primary": True}, {"is_primary": True}],
+        )
+        response = self.client.post(reverse("dealership:car_create"), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Car.objects.filter(vin="JM3KFBCM0L0000302").exists())
+        self.assertIn(
+            "Only one photo per car can be marked as primary.",
+            response.context["formset"].non_form_errors(),
+        )
+
+
+class CarEditViewTests(DealershipViewTestCase):
+    def test_get_prefills_car_data(self):
+        response = self.client.get(reverse("dealership:car_edit", args=[self.car.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["form"].instance, self.car)
+        self.assertEqual(response.context["formset"].instance, self.car)
+
+    def test_edit_updates_car(self):
+        data = self.car_fields(
+            vin=self.car.vin,
+            make="Toyota",
+            model="Corolla Altis",
+            price="1400000.00",
+            status="reserved",
+        )
+        data.update(formset_management("photos", total=0))
+        response = self.client.post(reverse("dealership:car_edit", args=[self.car.pk]), data)
+        self.assertRedirects(response, reverse("dealership:car_detail", args=[self.car.pk]))
+        self.car.refresh_from_db()
+        self.assertEqual(self.car.model, "Corolla Altis")
+        self.assertEqual(self.car.price, Decimal("1400000.00"))
+        self.assertEqual(self.car.status, Car.Status.RESERVED)
+
+    def test_edit_missing_car_returns_404(self):
+        response = self.client.get(reverse("dealership:car_edit", args=[9999]))
+        self.assertEqual(response.status_code, 404)
+
+
+class CarDetailViewTests(DealershipViewTestCase):
+    def test_shows_car_details_without_photos(self):
+        response = self.client.get(reverse("dealership:car_detail", args=[self.car.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context["primary_photo"])
+        self.assertIsNone(response.context["sale"])
+        self.assertContains(response, self.car.vin)
+        self.assertContains(response, "Juan Dela Cruz")
+        self.assertContains(response, "No photos")
+        self.assertContains(response, f"?car={self.car.pk}")
+
+    def test_shows_primary_photo_and_other_photos(self):
+        primary = CarPhoto.objects.create(
+            car=self.car,
+            image=make_image("primary.jpg"),
+            is_primary=True,
+        )
+        secondary = CarPhoto.objects.create(
+            car=self.car,
+            image=make_image("secondary.jpg"),
+            is_primary=False,
+            position=1,
+        )
+        response = self.client.get(reverse("dealership:car_detail", args=[self.car.pk]))
+        self.assertEqual(response.context["primary_photo"], primary)
+        self.assertContains(response, primary.image.url)
+        self.assertContains(response, secondary.image.url)
+
+    def test_shows_sale_and_hides_record_sale_link_when_sold(self):
+        sale = create_sale(
+            car=self.car,
+            customer=self.customer,
+            agent=self.agent,
+            sale_price=Decimal("1300000.00"),
+        )
+        response = self.client.get(reverse("dealership:car_detail", args=[self.car.pk]))
+        self.assertEqual(response.context["sale"], sale)
+        self.assertContains(response, reverse("dealership:sale_detail", args=[sale.pk]))
+        self.assertNotContains(response, f"?car={self.car.pk}")
+
+
+class SaleCreateViewTests(DealershipViewTestCase):
+    def sale_data(self, **overrides):
+        data = {
+            "car": str(self.car.pk),
+            "customer": str(self.customer.pk),
+            "agent": str(self.agent.pk),
+            "sale_price": "1300000.00",
+            "sold_at": "2026-01-15T10:30",
+        }
+        data.update(overrides)
+        return data
+
+    def test_get_renders_form(self):
+        response = self.client.get(reverse("dealership:sale_create"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIsInstance(response.context["form"], SaleForm)
+
+    def test_get_preselects_car_from_query_string(self):
+        response = self.client.get(reverse("dealership:sale_create"), {"car": self.car.pk})
+        self.assertEqual(response.context["form"].initial, {"car": str(self.car.pk)})
+        self.assertContains(response, f'value="{self.car.pk}" selected')
+
+    def test_invalid_car_query_param_is_ignored(self):
+        response = self.client.get(reverse("dealership:sale_create"), {"car": "abc"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["form"].initial, {})
+
+    def test_create_sale_marks_car_sold(self):
+        response = self.client.post(reverse("dealership:sale_create"), self.sale_data())
+        sale = Sale.objects.get()
+        self.assertRedirects(response, reverse("dealership:sale_detail", args=[sale.pk]))
+        self.car.refresh_from_db()
+        self.assertEqual(self.car.status, Car.Status.SOLD)
+        self.assertEqual(sale.sale_price, Decimal("1300000.00"))
+        self.assertEqual(sale.customer, self.customer)
+        self.assertEqual(sale.agent, self.agent)
+        sold_at = timezone.localtime(sale.sold_at)
+        self.assertEqual(sold_at.strftime("%Y-%m-%dT%H:%M"), "2026-01-15T10:30")
+
+    def test_create_sale_assigns_selling_agent_to_customer(self):
+        unassigned = Customer.objects.create(name="Liza Mercado")
+        response = self.client.post(
+            reverse("dealership:sale_create"),
+            self.sale_data(customer=str(unassigned.pk)),
+        )
+        self.assertEqual(response.status_code, 302)
+        unassigned.refresh_from_db()
+        self.assertEqual(unassigned.agent, self.agent)
+        self.assertEqual(Sale.objects.count(), 1)
+
+    def test_agent_not_allowed_for_car(self):
+        response = self.client.post(
+            reverse("dealership:sale_create"),
+            self.sale_data(agent=str(self.other_agent.pk)),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("agent", response.context["form"].errors)
+        self.assertEqual(Sale.objects.count(), 0)
+        self.car.refresh_from_db()
+        self.assertEqual(self.car.status, Car.Status.AVAILABLE)
+
+    def test_sold_car_is_excluded_and_rejected(self):
+        response = self.client.get(reverse("dealership:sale_create"))
+        self.assertIn(self.car, response.context["form"].fields["car"].queryset)
+
+        self.car.status = Car.Status.SOLD
+        self.car.save(update_fields=["status"])
+        response = self.client.get(reverse("dealership:sale_create"))
+        self.assertNotIn(self.car, response.context["form"].fields["car"].queryset)
+
+        response = self.client.post(reverse("dealership:sale_create"), self.sale_data())
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("car", response.context["form"].errors)
+        self.assertEqual(Sale.objects.count(), 0)
+
+    def test_zero_price_is_rejected(self):
+        response = self.client.post(
+            reverse("dealership:sale_create"),
+            self.sale_data(sale_price="0.00"),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("sale_price", response.context["form"].errors)
+        self.assertEqual(Sale.objects.count(), 0)
+        self.car.refresh_from_db()
+        self.assertEqual(self.car.status, Car.Status.AVAILABLE)
+
+
+class SaleListAndDetailViewTests(DealershipViewTestCase):
+    def setUp(self):
+        super().setUp()
+        self.sale = create_sale(
+            car=self.car,
+            customer=self.customer,
+            agent=self.agent,
+            sale_price=Decimal("1300000.00"),
+        )
+
+    def test_sale_list_shows_sales(self):
+        response = self.client.get(reverse("dealership:sale_list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(response.context["sales"]), [self.sale])
+        self.assertContains(response, self.customer.name)
+        self.assertContains(response, "Juan Dela Cruz")
+        self.assertContains(response, "1300000.00")
+
+    def test_sale_detail_shows_sale(self):
+        response = self.client.get(reverse("dealership:sale_detail", args=[self.sale.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["sale"], self.sale)
+        self.assertIsNone(response.context["primary_photo"])
+        self.assertContains(response, self.customer.name)
+        self.assertContains(response, "Juan Dela Cruz")
+        self.assertContains(response, self.car.vin)
+        self.assertContains(response, "No photos")
+
+    def test_sale_detail_shows_primary_photo(self):
+        photo = CarPhoto.objects.create(
+            car=self.car,
+            image=make_image("primary.jpg"),
+            is_primary=True,
+        )
+        response = self.client.get(reverse("dealership:sale_detail", args=[self.sale.pk]))
+        self.assertEqual(response.context["primary_photo"], photo)
+        self.assertContains(response, photo.image.url)
+
+
+class CustomerViewTests(DealershipViewTestCase):
+    def test_customer_list_counts_sales(self):
+        other_customer = Customer.objects.create(name="Liza Mercado")
+        create_sale(
+            car=self.car,
+            customer=self.customer,
+            agent=self.agent,
+            sale_price=Decimal("1300000.00"),
+        )
+        response = self.client.get(reverse("dealership:customer_list"))
+        self.assertEqual(response.status_code, 200)
+        customers = {customer.pk: customer for customer in response.context["customers"]}
+        self.assertEqual(customers[self.customer.pk].sale_count, 1)
+        self.assertEqual(customers[other_customer.pk].sale_count, 0)
+        self.assertContains(response, "Carlo Ramos")
+        self.assertContains(response, "Liza Mercado")
+
+    def test_customer_detail_lists_sales(self):
+        other_customer = Customer.objects.create(name="Liza Mercado")
+        sale = create_sale(
+            car=self.car,
+            customer=self.customer,
+            agent=self.agent,
+            sale_price=Decimal("1300000.00"),
+        )
+        response = self.client.get(reverse("dealership:customer_detail", args=[self.customer.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(response.context["sales"]), [sale])
+        self.assertContains(response, self.customer.name)
+        self.assertContains(response, "Corolla")
+        self.assertNotContains(response, "No sales yet.")
+
+        response = self.client.get(reverse("dealership:customer_detail", args=[other_customer.pk]))
+        self.assertContains(response, "No sales yet.")

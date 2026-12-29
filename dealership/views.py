@@ -1,0 +1,169 @@
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db.models import Count, Q, Sum
+from django.shortcuts import get_object_or_404, redirect, render
+
+from .forms import CarForm, CarPhotoFormSet, SaleForm
+from .models import Car, Customer, Sale
+from .services import create_sale
+
+
+@login_required
+def dashboard(request):
+    counts = {status: 0 for status in Car.Status.values}
+    for row in Car.objects.values("status").annotate(total=Count("id")):
+        counts[row["status"]] = row["total"]
+    stock_value = (
+        Car.objects.filter(status=Car.Status.AVAILABLE).aggregate(total=Sum("price"))["total"] or 0
+    )
+    recent_sales = Sale.objects.select_related("car", "customer", "agent")[:5]
+    return render(
+        request,
+        "dealership/home.html",
+        {"counts": counts, "stock_value": stock_value, "recent_sales": recent_sales},
+    )
+
+
+@login_required
+def car_list(request):
+    cars = Car.objects.prefetch_related("agents", "photos")
+    query = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "").strip()
+    if query:
+        cars = cars.filter(
+            Q(make__icontains=query)
+            | Q(model__icontains=query)
+            | Q(vin__icontains=query)
+            | Q(color__icontains=query)
+        )
+    if status in Car.Status.values:
+        cars = cars.filter(status=status)
+    return render(
+        request,
+        "dealership/car_list.html",
+        {
+            "cars": cars,
+            "query": query,
+            "status": status,
+            "status_choices": Car.Status.choices,
+        },
+    )
+
+
+@login_required
+def car_detail(request, pk):
+    car = get_object_or_404(Car.objects.prefetch_related("photos", "agents"), pk=pk)
+    photos = list(car.photos.all())
+    try:
+        sale = car.sale
+    except Sale.DoesNotExist:
+        sale = None
+    return render(
+        request,
+        "dealership/car_detail.html",
+        {
+            "car": car,
+            "photos": photos,
+            "primary_photo": photos[0] if photos else None,
+            "sale": sale,
+        },
+    )
+
+
+@login_required
+def car_create(request):
+    car = Car()
+    if request.method == "POST":
+        form = CarForm(request.POST, instance=car)
+        formset = CarPhotoFormSet(request.POST, request.FILES, instance=car)
+        if form.is_valid() and formset.is_valid():
+            car = form.save()
+            formset.instance = car
+            formset.save()
+            messages.success(request, "Car saved.")
+            return redirect("dealership:car_detail", pk=car.pk)
+    else:
+        form = CarForm(instance=car)
+        formset = CarPhotoFormSet(instance=car)
+    return render(
+        request,
+        "dealership/car_form.html",
+        {"form": form, "formset": formset, "car": None},
+    )
+
+
+@login_required
+def car_edit(request, pk):
+    car = get_object_or_404(Car, pk=pk)
+    if request.method == "POST":
+        form = CarForm(request.POST, instance=car)
+        formset = CarPhotoFormSet(request.POST, request.FILES, instance=car)
+        if form.is_valid() and formset.is_valid():
+            form.save()
+            formset.save()
+            messages.success(request, "Car updated.")
+            return redirect("dealership:car_detail", pk=car.pk)
+    else:
+        form = CarForm(instance=car)
+        formset = CarPhotoFormSet(instance=car)
+    return render(
+        request,
+        "dealership/car_form.html",
+        {"form": form, "formset": formset, "car": car},
+    )
+
+
+@login_required
+def sale_list(request):
+    sales = Sale.objects.select_related("car", "customer", "agent")
+    return render(request, "dealership/sale_list.html", {"sales": sales})
+
+
+@login_required
+def sale_create(request):
+    initial = {}
+    car_id = request.GET.get("car", "")
+    if car_id.isdigit():
+        initial["car"] = car_id
+    if request.method == "POST":
+        form = SaleForm(request.POST)
+        if form.is_valid():
+            sale = create_sale(
+                car=form.cleaned_data["car"],
+                customer=form.cleaned_data["customer"],
+                agent=form.cleaned_data["agent"],
+                sale_price=form.cleaned_data["sale_price"],
+                sold_at=form.cleaned_data["sold_at"],
+            )
+            messages.success(request, "Sale recorded.")
+            return redirect("dealership:sale_detail", pk=sale.pk)
+    else:
+        form = SaleForm(initial=initial)
+    return render(request, "dealership/sale_form.html", {"form": form})
+
+
+@login_required
+def sale_detail(request, pk):
+    sale = get_object_or_404(Sale.objects.select_related("car", "customer", "agent"), pk=pk)
+    return render(
+        request,
+        "dealership/sale_detail.html",
+        {"sale": sale, "primary_photo": sale.car.photos.first()},
+    )
+
+
+@login_required
+def customer_list(request):
+    customers = Customer.objects.select_related("agent").annotate(sale_count=Count("sales"))
+    return render(request, "dealership/customer_list.html", {"customers": customers})
+
+
+@login_required
+def customer_detail(request, pk):
+    customer = get_object_or_404(Customer.objects.select_related("agent"), pk=pk)
+    sales = customer.sales.select_related("car", "agent")
+    return render(
+        request,
+        "dealership/customer_detail.html",
+        {"customer": customer, "sales": sales},
+    )

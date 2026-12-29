@@ -1,0 +1,21 @@
+body {
+  background-color: #f8f9fa;
+}
+
+.car-thumb {
+  width: 80px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 0.25rem;
+}
+
+@media print {
+  nav,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background-color: #fff;
+  }
+}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ customer.name }}{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">{{ customer.name }}</h1>
+
+<div class="row g-4">
+  <div class="col-md-5">
+    <table class="table">
+      <tbody>
+        <tr><th>Email</th><td>{{ customer.email|default:"—" }}</td></tr>
+        <tr><th>Phone</th><td>{{ customer.phone|default:"—" }}</td></tr>
+        <tr><th>Agent</th><td>{{ customer.agent|default:"—" }}</td></tr>
+        <tr><th>Address</th><td>{{ customer.address|default:"—"|linebreaksbr }}</td></tr>
+        <tr><th>Notes</th><td>{{ customer.notes|default:"—"|linebreaksbr }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="col-md-7">
+    <h2 class="h5">Sales</h2>
+    {% if sales %}
+    <div class="table-responsive">
+      <table class="table table-striped align-middle">
+        <thead>
+          <tr><th>Car</th><th>Agent</th><th>Sale price</th><th>Sold at</th><th></th></tr>
+        </thead>
+        <tbody>
+        {% for sale in sales %}
+          <tr>
+            <td>{{ sale.car }}</td>
+            <td>{{ sale.agent }}</td>
+            <td>{{ sale.sale_price|floatformat:2 }}</td>
+            <td>{{ sale.sold_at|date:"Y-m-d H:i" }}</td>
+            <td><a href="{% url 'dealership:sale_detail' pk=sale.pk %}">View</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-muted">No sales yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

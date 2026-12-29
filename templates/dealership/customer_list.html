@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Customers{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Customers</h1>
+
+{% if customers %}
+<div class="table-responsive">
+  <table class="table table-striped align-middle">
+    <thead>
+      <tr><th>Name</th><th>Email</th><th>Phone</th><th>Agent</th><th>Sales</th></tr>
+    </thead>
+    <tbody>
+    {% for customer in customers %}
+      <tr>
+        <td><a href="{% url 'dealership:customer_detail' pk=customer.pk %}">{{ customer.name }}</a></td>
+        <td>{{ customer.email|default:"—" }}</td>
+        <td>{{ customer.phone|default:"—" }}</td>
+        <td>{{ customer.agent|default:"—" }}</td>
+        <td>{{ customer.sale_count }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-muted">No customers yet.</p>
+{% endif %}
+{% endblock %}

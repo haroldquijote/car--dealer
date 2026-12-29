@@ -1,0 +1,144 @@
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
+from django.db.models import Q
+from django.utils import timezone
+
+
+class Manager(models.Model):
+    name = models.CharField(max_length=120)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=30, blank=True)
+    date_joined = models.DateTimeField(default=timezone.now)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Agent(models.Model):
+    manager = models.ForeignKey(Manager, on_delete=models.PROTECT, related_name="agents")
+    name = models.CharField(max_length=120)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=30, blank=True)
+    date_joined = models.DateTimeField(default=timezone.now)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Customer(models.Model):
+    agent = models.ForeignKey(
+        Agent,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="customers",
+    )
+    name = models.CharField(max_length=120)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=30, blank=True)
+    address = models.TextField(blank=True)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Car(models.Model):
+    class Status(models.TextChoices):
+        AVAILABLE = "available", "Available"
+        RESERVED = "reserved", "Reserved"
+        SOLD = "sold", "Sold"
+
+    vin = models.CharField(max_length=17, unique=True)
+    make = models.CharField(max_length=60)
+    model = models.CharField(max_length=60)
+    year = models.PositiveSmallIntegerField()
+    price = models.DecimalField(max_digits=12, decimal_places=2)
+    color = models.CharField(max_length=40, blank=True)
+    mileage = models.PositiveIntegerField(default=0)
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.AVAILABLE,
+    )
+    description = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    agents = models.ManyToManyField(Agent, related_name="cars", blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["status"])]
+        constraints = [
+            models.CheckConstraint(condition=Q(price__gte=0), name="car_price_non_negative"),
+        ]
+
+    def __str__(self):
+        return f"{self.year} {self.make} {self.model} ({self.vin})"
+
+
+class CarPhoto(models.Model):
+    car = models.ForeignKey(Car, on_delete=models.CASCADE, related_name="photos")
+    image = models.ImageField(upload_to="cars/%Y/%m/")
+    is_primary = models.BooleanField(default=False)
+    position = models.PositiveSmallIntegerField(default=0)
+    caption = models.CharField(max_length=150, blank=True)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_primary", "position"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["car"],
+                condition=Q(is_primary=True),
+                name="one_primary_photo_per_car",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Photo of {self.car}"
+
+
+class Sale(models.Model):
+    car = models.OneToOneField(Car, on_delete=models.PROTECT, related_name="sale")
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="sales")
+    agent = models.ForeignKey(Agent, on_delete=models.PROTECT, related_name="sales")
+    sale_price = models.DecimalField(max_digits=12, decimal_places=2)
+    sold_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-sold_at"]
+        constraints = [
+            models.CheckConstraint(condition=Q(sale_price__gt=0), name="sale_price_positive"),
+        ]
+
+    def __str__(self):
+        return f"{self.car} sold to {self.customer} by {self.agent}"
+
+    def clean(self):
+        if self.car_id and self._state.adding and self.car.status == Car.Status.SOLD:
+            raise ValidationError({"car": "This car is already marked as sold."})
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            is_new = self._state.adding
+            if is_new and self.car.status == Car.Status.SOLD:
+                raise ValidationError({"car": "This car is already marked as sold."})
+            super().save(*args, **kwargs)
+            if self.car.status != Car.Status.SOLD:
+                self.car.status = Car.Status.SOLD
+                self.car.save(update_fields=["status"])
+            if is_new and self.customer.agent_id != self.agent_id:
+                self.customer.agent = self.agent
+                self.customer.save(update_fields=["agent"])
