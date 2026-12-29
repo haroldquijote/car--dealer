@@ -1,14 +1,13 @@
 # Car Dealer System
 
-Small staff-facing car dealer system (inventory, sales, trade-ins, financing, payments)
-built in Django as a three-discipline portfolio project: software engineering, data
-engineering, and DevOps.
+Small staff-facing car dealer system (inventory, sales, customers) built in Django as a
+three-discipline portfolio project: software engineering, data engineering, and DevOps.
 
 ## Roles and artifacts
 
 | Discipline | Artifacts |
 |---|---|
-| Software engineering | `dealership/` Django app: Manager, Agent, Customer, Car, CarPhoto, Sale; staff CRUD; services; tests |
+| Software engineering | `dealership/` Django app: Manager, Agent, Customer, Car, CarPhoto, Sale; staff UI for cars + photos, sales, and customer list/detail (Manager/Agent managed in admin); services; tests |
 | Data engineering | `analytics/` package (DuckDB marts + ETL), `refresh_analytics` command, `/reports/` dashboard |
 | DevOps | Dockerfile + compose, GitHub Actions (lint, tests, image to GHCR, deploy), backups/restore scripts, runbook, Terraform for AWS Free plan (EC2 + RDS + ECR + SSM + budget) |
 
@@ -30,6 +29,7 @@ analytics/       Analytics app (DuckDB ETL, report queries, /reports/ view, refr
 templates/       Global templates (base, registration, dealership, analytics)
 static/          Static assets
 data/            Generated report database (analytics.duckdb), gitignored
+media/           Uploaded car photos, gitignored; served at /media/ to logged-in users only
 Dockerfile       Production image (python:3.12-slim, Gunicorn, non-root user)
 docker-compose.yml  db (Postgres 17) + web stack with named volumes
 docker/          Container entrypoint (runs migrations)
@@ -83,7 +83,8 @@ notes, quick-tunnel URL command, and teardown (`terraform destroy`).
 |---|---|---|
 | `SECRET_KEY` | Django secret key | dev-only insecure fallback (prod requires it) |
 | `DATABASE_URL` | Database connection (sqlite locally, Postgres in prod) | `sqlite:///db.sqlite3` |
-| `ALLOWED_HOSTS` | Comma-separated hosts (prod) | `localhost,127.0.0.1` |
+| `ALLOWED_HOSTS` | Comma-separated hosts | dev: `localhost,127.0.0.1`; prod: empty, so it must be set |
+| `DB_HOST` | Postgres host for `docker-compose.aws.yml` (RDS endpoint; written by Terraform) | none (required there) |
 | `LOG_LEVEL` | Root log level (prod) | `INFO` |
 | `ANALYTICS_DB_PATH` | DuckDB report database file (gitignored) | `data/analytics.duckdb` |
 | `POSTGRES_PASSWORD` | Database password for the compose `db` service (docker compose only) | `car_dealer` |

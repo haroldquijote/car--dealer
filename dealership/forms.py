@@ -1,7 +1,7 @@
 from django import forms
 from django.forms import inlineformset_factory
 
-from .models import Car, CarPhoto, Customer, Sale
+from .models import Car, CarPhoto, Sale
 
 
 class CarForm(forms.ModelForm):
@@ -48,16 +48,6 @@ CarPhotoFormSet = inlineformset_factory(
     extra=1,
     can_delete=True,
 )
-
-
-class CustomerForm(forms.ModelForm):
-    class Meta:
-        model = Customer
-        fields = ["name", "email", "phone", "address", "notes", "agent"]
-        widgets = {
-            "address": forms.Textarea(attrs={"rows": 2}),
-            "notes": forms.Textarea(attrs={"rows": 2}),
-        }
 
 
 class SaleForm(forms.ModelForm):
