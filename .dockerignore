@@ -17,3 +17,9 @@ staticfiles/
 *.dump
 docs/
 e2e/
+# Terraform state holds passwords; provider downloads are hundreds of MB.
+infra/
+*.tfstate*
+*.tfvars
+analytics/dbt/target/
+analytics/dbt/logs/
