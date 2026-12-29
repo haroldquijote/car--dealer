@@ -2,6 +2,8 @@ from pathlib import Path
 
 import environ
 
+from config.storage import media_storage
+
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 env = environ.Env()
@@ -76,6 +78,14 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+STORAGES = {
+    "default": media_storage(
+        env("MEDIA_BUCKET", default=""),
+        env("MEDIA_BUCKET_REGION", default="ap-northeast-1"),
+    ),
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
 
 ANALYTICS_DB_PATH = env.path("ANALYTICS_DB_PATH", default=BASE_DIR / "data" / "analytics.duckdb")
 

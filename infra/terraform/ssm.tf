@@ -49,3 +49,9 @@ resource "aws_ssm_parameter" "web_image" {
   type  = "String"
   value = "${aws_ecr_repository.app.repository_url}:latest"
 }
+
+resource "aws_ssm_parameter" "media_bucket" {
+  name  = "/${local.name}/MEDIA_BUCKET"
+  type  = "String"
+  value = aws_s3_bucket.media.bucket
+}

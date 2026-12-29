@@ -123,7 +123,7 @@ deployment, Cloudflare Tunnel, cron jobs, and backup/restore.
 ## Deploy to AWS (Free plan)
 
 Terraform in `infra/terraform/` creates a small ARM EC2 host, a private RDS
-Postgres 17 database, an ECR repository, SSM parameters, GitHub OIDC roles, and
+Postgres 17 database, an ECR repository, SSM parameters, a private S3 bucket for car photos, GitHub OIDC roles, and
 a monthly budget alert. Pushing to `main` builds to ECR and deploys through SSM
 (no SSH, no long-lived AWS keys). `docs/aws-runbook.md` has the steps, cost
 notes, quick-tunnel URL command, and teardown (`terraform destroy`).
@@ -135,6 +135,7 @@ notes, quick-tunnel URL command, and teardown (`terraform destroy`).
 | `SECRET_KEY` | Django secret key | dev-only insecure fallback (prod requires it) |
 | `DATABASE_URL` | Database connection (sqlite locally, Postgres in prod) | `sqlite:///db.sqlite3` |
 | `ALLOWED_HOSTS` | Comma-separated hosts | dev: `localhost,127.0.0.1`; prod: empty, so it must be set |
+| `MEDIA_BUCKET` | Private S3 bucket for car photos (written by Terraform on AWS) | empty: local disk |
 | `DB_HOST` | Postgres host for `docker-compose.aws.yml` (RDS endpoint; written by Terraform) | none (required there) |
 | `LOG_LEVEL` | Root log level (prod) | `INFO` |
 | `ANALYTICS_DB_PATH` | DuckDB report database file (gitignored) | `data/analytics.duckdb` |

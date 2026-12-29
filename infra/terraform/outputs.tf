@@ -43,3 +43,7 @@ output "github_actions_variables" {
     AWS_ECR_REPOSITORY  = aws_ecr_repository.app.repository_url
   }
 }
+
+output "media_bucket" {
+  value = aws_s3_bucket.media.bucket
+}

@@ -18,9 +18,14 @@ resource "aws_instance" "app" {
 
   user_data_replace_on_change = true
 
+  # The boot script reads these, so they must exist first.
+  depends_on = [aws_ssm_parameter.media_bucket, aws_iam_role_policy.ec2_runtime]
+
   metadata_options {
     http_endpoint = "enabled"
     http_tokens   = "required"
+    # 2 hops lets the app container use the instance role to reach S3.
+    http_put_response_hop_limit = 2
   }
 
   root_block_device {
