@@ -136,6 +136,7 @@ notes, quick-tunnel URL command, and teardown (`terraform destroy`).
 | `DATABASE_URL` | Database connection (sqlite locally, Postgres in prod) | `sqlite:///db.sqlite3` |
 | `ALLOWED_HOSTS` | Comma-separated hosts | dev: `localhost,127.0.0.1`; prod: empty, so it must be set |
 | `MEDIA_BUCKET` | Private S3 bucket for car photos (written by Terraform on AWS) | empty: local disk |
+| `SENTRY_DSN` | Sentry error reporting; no request or customer data is sent | empty: off |
 | `DB_HOST` | Postgres host for `docker-compose.aws.yml` (RDS endpoint; written by Terraform) | none (required there) |
 | `LOG_LEVEL` | Root log level (prod) | `INFO` |
 | `ANALYTICS_DB_PATH` | DuckDB report database file (gitignored) | `data/analytics.duckdb` |

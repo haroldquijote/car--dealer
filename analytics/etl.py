@@ -20,6 +20,7 @@ from pathlib import Path
 
 import duckdb
 import pandas as pd
+import sentry_sdk
 from django.conf import settings
 from django.db import connection, transaction
 from django.db.models import Sum
@@ -207,6 +208,8 @@ def refresh_warehouse(db_path=None, demo_bad_record=False):
         run.message = str(error)
         run.finished_at = timezone.now()
         run.save()
+        if not demo_bad_record:
+            sentry_sdk.capture_exception(error)  # does nothing without SENTRY_DSN
         raise
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)

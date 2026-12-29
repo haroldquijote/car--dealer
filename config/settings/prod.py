@@ -1,3 +1,5 @@
+from config.sentry import init_sentry
+
 from .base import *
 
 DEBUG = False
@@ -7,6 +9,8 @@ ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=[])
 MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
 
 STORAGES["staticfiles"] = {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"}
+
+init_sentry(env("SENTRY_DSN", default=""))
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_COOKIES = env.bool("DJANGO_SECURE_COOKIES", default=True)

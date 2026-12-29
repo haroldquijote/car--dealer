@@ -11,6 +11,7 @@ services:
       ANALYTICS_DB_PATH: /app/data/analytics.duckdb
       MEDIA_BUCKET: ${MEDIA_BUCKET:-}
       MEDIA_BUCKET_REGION: ${AWS_REGION:-ap-northeast-1}
+      SENTRY_DSN: ${SENTRY_DSN:-}
       DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-true}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
