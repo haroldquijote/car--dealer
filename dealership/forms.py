@@ -73,10 +73,6 @@ class SaleForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        car = cleaned.get("car")
-        agent = cleaned.get("agent")
-        if car and agent and not car.agents.filter(pk=agent.pk).exists():
-            self.add_error("agent", "This agent is not allowed to sell the selected car.")
         sale_price = cleaned.get("sale_price")
         if sale_price is not None and sale_price <= 0:
             self.add_error("sale_price", "Sale price must be greater than zero.")

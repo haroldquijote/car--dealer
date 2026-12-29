@@ -71,3 +71,29 @@ class CreateSaleServiceTests(TestCase):
         self.car.refresh_from_db()
         self.assertEqual(self.car.status, Car.Status.AVAILABLE)
         self.assertEqual(Sale.objects.count(), 0)
+
+    def sell(self, price="1300000.00"):
+        return create_sale(
+            car=self.car,
+            customer=self.customer,
+            agent=self.agent,
+            sale_price=Decimal(price),
+        )
+
+    def test_unassigned_agent_cannot_sell(self):
+        self.car.agents.remove(self.agent)
+        with self.assertRaises(ValidationError) as error:
+            self.sell()
+        self.assertIn("agent", error.exception.message_dict)
+        self.car.refresh_from_db()
+        self.assertEqual(self.car.status, Car.Status.AVAILABLE)
+        self.assertEqual(Sale.objects.count(), 0)
+
+    def test_can_sell_above_list_price(self):
+        sale = self.sell(price=str(self.car.price + Decimal("1.00")))
+        self.assertGreater(sale.sale_price, self.car.price)
+
+    def test_existing_sale_stays_valid_after_agent_is_unassigned(self):
+        sale = self.sell()
+        self.car.agents.remove(self.agent)
+        sale.full_clean()

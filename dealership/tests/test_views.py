@@ -96,6 +96,7 @@ class DashboardViewTests(DealershipViewTestCase):
             year=2022,
             price=Decimal("800000.00"),
         )
+        sold_car.agents.add(self.agent)
         sale = create_sale(
             car=sold_car,
             customer=self.customer,
