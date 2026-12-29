@@ -48,6 +48,7 @@ Open http://localhost:8000/healthz/ and http://localhost:8000/ and log in.
 |---|---|---|
 | `lint` | every push and PR | `ruff check .` and `ruff format --check .` |
 | `test` | every push and PR | starts Postgres 17 service, checks `makemigrations --check --dry-run`, runs `python manage.py test dealership analytics` |
+| `e2e` | every push and PR, after `lint` and `test` | starts the Docker stack and runs the browser tests; a failure blocks `build` |
 | `build` | push to `main` | builds `Dockerfile`, pushes to GHCR as `ghcr.io/<owner>/<repo>:latest` and `:<commit-sha>` |
 | `deploy` | push to `main`, only if repo variable `DEPLOY_ENABLED=true` | logs in to GHCR, updates `/opt/car-dealer`, pulls the new image, restarts `web` |
 

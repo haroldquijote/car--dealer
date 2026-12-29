@@ -54,6 +54,14 @@ python manage.py test dealership analytics
 ruff check .
 ```
 
+Browser tests start a throwaway Docker stack (production settings) and remove it afterwards:
+
+```powershell
+pip install -r requirements-e2e.txt
+playwright install chromium
+python scripts/e2e.py
+```
+
 Copy `.env.example` to `.env` and set a real `SECRET_KEY` for anything beyond local dev.
 
 ## Run with Docker

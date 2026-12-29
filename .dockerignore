@@ -16,3 +16,4 @@ staticfiles/
 *.duckdb
 *.dump
 docs/
+e2e/

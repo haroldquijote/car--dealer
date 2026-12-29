@@ -28,7 +28,7 @@ services:
       DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-true}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
-      - "8000:8000"
+      - "${WEB_PORT:-8000}:8000"
     volumes:
       - media:/app/media
       - analytics:/app/data
