@@ -1,0 +1,49 @@
+name: car-dealer
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-car_dealer}
+      POSTGRES_USER: ${POSTGRES_USER:-car_dealer}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-car_dealer}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-car_dealer} -d ${POSTGRES_DB:-car_dealer}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  web:
+    build: .
+    image: ${WEB_IMAGE:-car-dealer-web:local}
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env or the environment}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-car_dealer}:${POSTGRES_PASSWORD:-car_dealer}@db:5432/${POSTGRES_DB:-car_dealer}
+      ANALYTICS_DB_PATH: /app/data/analytics.duckdb
+      DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "8000:8000"
+    volumes:
+      - media:/app/media
+      - analytics:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz/')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  media:
+  analytics:
