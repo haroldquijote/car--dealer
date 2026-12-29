@@ -63,7 +63,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 locals {
-  github_subject = "repo:${var.github_repository}:ref:refs/heads/main"
+  github_subject = var.github_oidc_subject
 
   github_assume_role_policy = jsonencode({
     Version = "2012-10-17"

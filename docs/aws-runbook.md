@@ -164,6 +164,13 @@ repository variables or set `AWS_DEPLOY_ENABLED` to `false`/delete it, otherwise
 
 - **`terraform apply` fails on budget**: the account's IAM role may need the
   budget tags or email confirmed; check the error and re-run `terraform apply`.
+- **`Configure AWS credentials (OIDC)` fails with `Not authorized to perform
+  sts:AssumeRoleWithWebIdentity`**: the token's subject claim does not match the
+  role trust policy. Newer GitHub repos use immutable IDs in the subject, e.g.
+  `repo:haroldquijote@244132612/car--dealer@1516436432:ref:refs/heads/main`. Check
+  the actual value in CloudTrail (`AssumeRoleWithWebIdentity` event's
+  `userIdentity.userName`), set it in `github_oidc_subject`, and re-run
+  `terraform apply`.
 - **`deploy-aws` fails with `AccessDenied`**: `AWS_DEPLOY_ROLE_ARN` or
   `AWS_EC2_INSTANCE_ID` mismatch; re-copy from `terraform output`.
 - **`deploy-aws` fails with `TargetNotConnected` or command pending**: the EC2

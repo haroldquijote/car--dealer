@@ -11,9 +11,15 @@ variable "project_name" {
 }
 
 variable "github_repository" {
-  description = "GitHub repository allowed to assume the CI/CD roles (owner/name)."
+  description = "GitHub repository cloned by the web host (owner/name)."
   type        = string
   default     = "haroldquijote/car--dealer"
+}
+
+variable "github_oidc_subject" {
+  description = "Exact OIDC subject claim allowed to assume the CI/CD roles. GitHub uses immutable IDs (repo:owner@owner_id/repo@repo_id:ref:refs/heads/main) for repositories created recently; check CloudTrail AssumeRoleWithWebIdentity events if unsure."
+  type        = string
+  default     = "repo:haroldquijote@244132612/car--dealer@1516436432:ref:refs/heads/main"
 }
 
 variable "instance_type" {

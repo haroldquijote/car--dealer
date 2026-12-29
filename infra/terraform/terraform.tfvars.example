@@ -1,4 +1,6 @@
 aws_region        = "ap-northeast-1"
 github_repository = "haroldquijote/car--dealer"
 budget_email      = "you@example.com"
+# GitHub OIDC subject for this repo (immutable-ID format used for new repos):
+github_oidc_subject = "repo:haroldquijote@244132612/car--dealer@1516436432:ref:refs/heads/main"
 # allowed_hosts   = "cars.example.com"
