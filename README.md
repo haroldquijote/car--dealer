@@ -3,13 +3,31 @@
 Small staff-facing car dealer system (inventory, sales, customers) built in Django as a
 three-discipline portfolio project: software engineering, data engineering, and DevOps.
 
+## Architecture
+
+```mermaid
+flowchart TD
+    Staff[Staff browser] -->|HTTPS tunnel| App[Django + Gunicorn on EC2]
+    App --> PG[(Postgres on RDS)]
+    App --> S3[(Private S3 car photos)]
+    App -.errors.-> Sentry[Sentry, optional]
+    PG --> Pipe[Nightly pipeline: extract, dbt, tests]
+    Pipe -->|only if tests pass| Duck[(DuckDB report file)]
+    Duck --> App
+    CI[GitHub Actions: lint, tests, browser tests] -->|image| App
+```
+
+One Django app on one server, on purpose. The trade-off is downtime if that server
+fails. Kubernetes, Airflow, Celery and React are left out: none is justified by one
+app and one nightly job.
+
 ## Roles and artifacts
 
 | Discipline | Artifacts |
 |---|---|
 | Software engineering | `dealership/` Django app: Manager, Agent, Customer, Car, CarPhoto, Sale; staff UI for cars + photos, sales, and customers (Manager/Agent managed in admin); services; tests |
 | Data engineering | `analytics/` batch pipeline (Python extract, dbt models and data tests, DuckDB), run history, `/reports/` dashboard |
-| DevOps | Dockerfile + compose, GitHub Actions (lint, tests, image to GHCR, deploy), backups/restore scripts, runbook, Terraform for AWS Free plan (EC2 + RDS + ECR + SSM + budget) |
+| DevOps | Dockerfile + compose, GitHub Actions (lint, tests, browser tests, image to GHCR, deploy), backups, restore drill, runbook, Terraform for AWS Free plan (EC2 + RDS + ECR + SSM + budget) |
 
 ## Status
 
@@ -76,12 +94,13 @@ media/           Uploaded car photos, gitignored; served at /media/ to logged-in
 Dockerfile       Production image (python:3.12-slim, Gunicorn, non-root user)
 docker-compose.yml  db (Postgres 17) + web stack with named volumes
 docker/          Container entrypoint (runs migrations)
-scripts/         Backup and restore scripts
+scripts/         Backup, restore, restore drill and browser-test runner
+e2e/             Playwright browser tests
 docs/runbook.md  Deployment, runner, HTTPS tunnel, cron, backup/restore runbook
 docs/aws-runbook.md  AWS Free plan (EC2 + RDS) deploy, verify, costs, destroy
 infra/terraform/     Terraform: VPC, EC2 t4g.micro, RDS Postgres 17, ECR, SSM, OIDC roles, budget
 docker-compose.aws.yml  Web-only compose used on the AWS host (RDS instead of compose db)
-.github/workflows/ci.yml  Lint, test, GHCR build, self-hosted deploy, ECR push + SSM deploy
+.github/workflows/ci.yml  Lint, test, browser test, GHCR build, self-hosted deploy, ECR push + SSM deploy
 ```
 
 ## Quickstart (PowerShell)
