@@ -10,7 +10,7 @@ engineering, and DevOps.
 |---|---|
 | Software engineering | `dealership/` Django app: Manager, Agent, Customer, Car, CarPhoto, Sale; staff CRUD; services; tests |
 | Data engineering | `analytics/` package (DuckDB marts + ETL), `refresh_analytics` command, `/reports/` dashboard |
-| DevOps | Dockerfile + compose, GitHub Actions (lint, tests, image to GHCR, deploy), backups/restore scripts, runbook; AWS phase (EC2 + RDS via Terraform) last |
+| DevOps | Dockerfile + compose, GitHub Actions (lint, tests, image to GHCR, deploy), backups/restore scripts, runbook, Terraform for AWS Free plan (EC2 + RDS + ECR + SSM + budget) |
 
 ## Status
 
@@ -35,7 +35,10 @@ docker-compose.yml  db (Postgres 17) + web stack with named volumes
 docker/          Container entrypoint (runs migrations)
 scripts/         Backup and restore scripts
 docs/runbook.md  Deployment, runner, HTTPS tunnel, cron, backup/restore runbook
-.github/workflows/ci.yml  Lint, test, GHCR build, self-hosted deploy
+docs/aws-runbook.md  AWS Free plan (EC2 + RDS) deploy, verify, costs, destroy
+infra/terraform/     Terraform: VPC, EC2 t4g.micro, RDS Postgres 17, ECR, SSM, OIDC roles, budget
+docker-compose.aws.yml  Web-only compose used on the AWS host (RDS instead of compose db)
+.github/workflows/ci.yml  Lint, test, GHCR build, self-hosted deploy, ECR push + SSM deploy
 ```
 
 ## Quickstart (PowerShell)
@@ -65,6 +68,14 @@ docker compose exec web python manage.py createsuperuser
 
 Then open http://localhost:8000/. See `docs/runbook.md` for CI/CD, server
 deployment, Cloudflare Tunnel, cron jobs, and backup/restore.
+
+## Deploy to AWS (Free plan)
+
+Terraform in `infra/terraform/` creates a small ARM EC2 host, a private RDS
+Postgres 17 database, an ECR repository, SSM parameters, GitHub OIDC roles, and
+a monthly budget alert. Pushing to `main` builds to ECR and deploys through SSM
+(no SSH, no long-lived AWS keys). `docs/aws-runbook.md` has the steps, cost
+notes, quick-tunnel URL command, and teardown (`terraform destroy`).
 
 ## Environment variables
 

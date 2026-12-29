@@ -11,3 +11,14 @@ db.sqlite3
 .ruff_cache/
 .pytest_cache/
 .DS_Store
+
+# Terraform
+infra/terraform/.terraform/
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/*.tfvars
+!infra/terraform/*.tfvars.example
+infra/terraform/crash.log
+infra/terraform/crash.*.log
+infra/terraform/tfplan
+infra/terraform/.terraform.lock.hcl.bak

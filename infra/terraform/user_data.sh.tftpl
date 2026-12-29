@@ -1,0 +1,77 @@
+#!/bin/bash
+set -euxo pipefail
+
+PROJECT="${project_name}"
+REGION="${aws_region}"
+REPO="${github_repository}"
+
+export HOME=/root
+
+dnf install -y docker git curl jq
+
+systemctl enable --now docker
+
+if ! command -v aws >/dev/null 2>&1; then
+  if ! dnf install -y awscli2; then
+    dnf install -y unzip
+    curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip -o /tmp/awscli.zip
+    unzip -q /tmp/awscli.zip -d /tmp
+    /tmp/aws/install --bin-dir /usr/local/bin --install-dir /usr/local/aws-cli
+  fi
+fi
+
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64" \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64" \
+  -o /usr/local/bin/cloudflared
+chmod +x /usr/local/bin/cloudflared
+
+if [ ! -d /opt/car-dealer/.git ]; then
+  git clone "https://github.com/$REPO.git" /opt/car-dealer
+fi
+
+get_param() {
+  aws ssm get-parameter \
+    --region "$REGION" \
+    --name "/$PROJECT/$1" \
+    --with-decryption \
+    --query "Parameter.Value" \
+    --output text
+}
+
+umask 077
+cat > /opt/car-dealer/.env <<EOF
+SECRET_KEY=$(get_param SECRET_KEY)
+POSTGRES_PASSWORD=$(get_param DB_PASSWORD)
+DB_HOST=$(get_param DB_HOST)
+POSTGRES_DB=$(get_param DB_NAME)
+POSTGRES_USER=$(get_param DB_USER)
+ALLOWED_HOSTS=$(get_param ALLOWED_HOSTS)
+WEB_IMAGE=$(get_param WEB_IMAGE)
+LOG_LEVEL=INFO
+DJANGO_SECURE_COOKIES=true
+EOF
+chown ec2-user:ec2-user /opt/car-dealer/.env
+umask 022
+
+cat > /etc/systemd/system/cloudflared-quick.service <<'EOF'
+[Unit]
+Description=Cloudflare quick tunnel for car-dealer
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=ec2-user
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --url http://localhost:8000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now cloudflared-quick

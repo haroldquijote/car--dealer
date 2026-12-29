@@ -1,0 +1,29 @@
+name: car-dealer
+
+services:
+  web:
+    image: ${WEB_IMAGE:?WEB_IMAGE must be set}
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-car_dealer}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@${DB_HOST:?DB_HOST must be set}:5432/${POSTGRES_DB:-car_dealer}
+      ANALYTICS_DB_PATH: /app/data/analytics.duckdb
+      DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - media:/app/media
+      - analytics:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz/')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  media:
+  analytics:
