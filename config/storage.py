@@ -11,6 +11,7 @@ def media_storage(bucket, region):
             "bucket_name": bucket,
             "region_name": region,
             "signature_version": "s3v4",
+            "addressing_style": "virtual",  # puts the region in photo links
             "default_acl": None,
             "querystring_auth": True,  # private bucket: every link is signed
             "querystring_expire": 600,
