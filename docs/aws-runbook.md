@@ -179,6 +179,10 @@ repository variables or set `AWS_DEPLOY_ENABLED` to `false`/delete it, otherwise
 - **`docker compose pull` fails on the host with auth error**: the deploy script
   logs in to ECR with the host's instance profile; confirm the repo URL in
   `.env` (`WEB_IMAGE`) uses the ECR URL from `terraform output`, not GHCR.
+- **Host logs `no matching manifest for linux/arm64/v8`**: the image in ECR was
+  built for the wrong CPU architecture. The EC2 host is ARM (`t4g.micro`), so the
+  CI ECR build must use `platforms: linux/arm64` (with QEMU); check the `build`
+  job definition in `.github/workflows/ci.yml`.
 - **`/healthz/` returns 502 through the tunnel**: the web container is still
   starting or unhealthy; run `docker compose -f docker-compose.aws.yml ps` and
   `logs web` on the host.
