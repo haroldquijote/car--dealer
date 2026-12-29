@@ -5,7 +5,7 @@ from django.db.models import Count, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 
-from .forms import CarForm, CarPhotoFormSet, SaleForm
+from .forms import CarForm, CarPhotoFormSet, CustomerForm, SaleForm
 from .models import Car, Customer, Sale
 from .services import create_sale
 
@@ -167,6 +167,30 @@ def sale_detail(request, pk):
 def customer_list(request):
     customers = Customer.objects.select_related("agent").annotate(sale_count=Count("sales"))
     return render(request, "dealership/customer_list.html", {"customers": customers})
+
+
+@login_required
+def customer_create(request):
+    return _customer_form(request, Customer())
+
+
+@login_required
+def customer_edit(request, pk):
+    return _customer_form(request, get_object_or_404(Customer, pk=pk))
+
+
+def _customer_form(request, customer):
+    is_new = customer.pk is None
+    form = CustomerForm(request.POST or None, instance=customer)
+    if request.method == "POST" and form.is_valid():
+        customer = form.save()
+        messages.success(request, "Customer saved.")
+        return redirect("dealership:customer_detail", pk=customer.pk)
+    return render(
+        request,
+        "dealership/customer_form.html",
+        {"form": form, "customer": None if is_new else customer},
+    )
 
 
 @login_required

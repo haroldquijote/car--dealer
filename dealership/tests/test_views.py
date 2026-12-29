@@ -71,6 +71,8 @@ class LoginRequiredTests(DealershipViewTestCase):
             reverse("dealership:sale_detail", args=[1]),
             reverse("dealership:customer_list"),
             reverse("dealership:customer_detail", args=[self.customer.pk]),
+            reverse("dealership:customer_create"),
+            reverse("dealership:customer_edit", args=[self.customer.pk]),
         ]
         for url in routes:
             with self.subTest(url=url):
@@ -430,3 +432,51 @@ class CustomerViewTests(DealershipViewTestCase):
 
         response = self.client.get(reverse("dealership:customer_detail", args=[other_customer.pk]))
         self.assertContains(response, "No sales yet.")
+
+
+class CustomerFormViewTests(DealershipViewTestCase):
+    def fields(self, **overrides):
+        data = {
+            "name": "Liza Mercado",
+            "email": "liza@example.com",
+            "phone": "0917 000 0000",
+            "address": "Quezon City",
+            "notes": "",
+            "agent": str(self.agent.pk),
+        }
+        data.update(overrides)
+        return data
+
+    def test_create_customer(self):
+        response = self.client.post(reverse("dealership:customer_create"), self.fields())
+        customer = Customer.objects.get(name="Liza Mercado")
+        self.assertRedirects(response, reverse("dealership:customer_detail", args=[customer.pk]))
+        self.assertEqual(customer.agent, self.agent)
+
+    def test_missing_name_saves_nothing(self):
+        count = Customer.objects.count()
+        response = self.client.post(reverse("dealership:customer_create"), self.fields(name=""))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("name", response.context["form"].errors)
+        self.assertEqual(Customer.objects.count(), count)
+
+    def test_edit_customer(self):
+        url = reverse("dealership:customer_edit", args=[self.customer.pk])
+        self.assertContains(self.client.get(url), "Carlo Ramos")
+        response = self.client.post(url, self.fields(name="Carlo R. Ramos", agent=""))
+        self.assertRedirects(
+            response, reverse("dealership:customer_detail", args=[self.customer.pk])
+        )
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.name, "Carlo R. Ramos")
+        self.assertIsNone(self.customer.agent)
+
+    def test_list_and_detail_link_to_the_forms(self):
+        self.assertContains(
+            self.client.get(reverse("dealership:customer_list")),
+            reverse("dealership:customer_create"),
+        )
+        self.assertContains(
+            self.client.get(reverse("dealership:customer_detail", args=[self.customer.pk])),
+            reverse("dealership:customer_edit", args=[self.customer.pk]),
+        )
