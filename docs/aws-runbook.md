@@ -133,9 +133,19 @@ terraform output ec2_public_ip
 ## 6. Costs and safety
 
 The account is on the new AWS Free plan: usage draws from Free-plan credits
-($100, plus up to $100 more for some onboarding actions) and the account closes
-automatically after 6 months if unused. The Terraform configuration stays small
-on purpose:
+($100, plus up to $100 more for some onboarding actions). The account closes
+when the credits run out or six months after it was created, **whichever comes
+first, even if it is in use**. AWS keeps the content for 90 days, but getting it
+back means upgrading to the paid plan, so save anything you need before then.
+Check the plan, credits and end date at any time:
+
+```powershell
+aws freetier get-account-plan-state --region us-east-1
+```
+
+Never choose **Upgrade plan**. Joining AWS Organizations, setting up Control
+Tower, joining the AWS Partner Network and similar steps upgrade the account
+automatically. The Terraform configuration stays small on purpose:
 
 - EC2 `t4g.micro` + 10 GB gp3
 - RDS `db.t4g.micro`, 20 GB gp3, single-AZ, 1-day backup retention
