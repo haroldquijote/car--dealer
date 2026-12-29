@@ -1,0 +1,14 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Copied from the app database by analytics/etl.py. No customer contact details.
+    schema: raw
+    tables:
+      - name: managers
+      - name: agents
+      - name: customers
+      - name: cars
+      - name: sales
+      - name: source_totals
+        description: Totals read from the app database in the same snapshot as the rows.

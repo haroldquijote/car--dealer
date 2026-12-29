@@ -58,6 +58,13 @@ variable "allowed_hosts" {
   default     = "*"
 }
 
+variable "sentry_dsn" {
+  description = "Sentry project DSN for error reporting. Empty turns it off."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "budget_limit_usd" {
   description = "Monthly AWS Budget limit in USD for alerting (usage is drawn from Free-plan credits)."
   type        = string

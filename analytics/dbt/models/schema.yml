@@ -1,0 +1,60 @@
+version: 2
+
+models:
+  - name: stg_sales
+    columns:
+      - name: sale_id
+        data_tests: [unique, not_null]
+      - name: car_id
+        description: A car can be sold once.
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_cars')
+                field: car_id
+      - name: agent_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_agents')
+                field: agent_id
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
+      - name: sale_price
+        data_tests: [not_null]
+      - name: sold_at
+        data_tests: [not_null]
+  - name: stg_cars
+    columns:
+      - name: car_id
+        data_tests: [unique, not_null]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [available, reserved, sold]
+  - name: stg_agents
+    columns:
+      - name: agent_id
+        data_tests: [unique, not_null]
+      - name: manager_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_managers')
+                field: manager_id
+
+  - name: sales
+    description: One row per sale with car, customer, agent and manager details.
+  - name: monthly_sales
+  - name: sales_by_make
+  - name: agent_performance
+  - name: inventory_summary

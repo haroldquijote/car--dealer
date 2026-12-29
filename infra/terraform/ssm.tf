@@ -49,3 +49,17 @@ resource "aws_ssm_parameter" "web_image" {
   type  = "String"
   value = "${aws_ecr_repository.app.repository_url}:latest"
 }
+
+resource "aws_ssm_parameter" "sentry_dsn" {
+  count = nonsensitive(var.sentry_dsn) == "" ? 0 : 1
+
+  name  = "/${local.name}/SENTRY_DSN"
+  type  = "SecureString"
+  value = var.sentry_dsn
+}
+
+resource "aws_ssm_parameter" "media_bucket" {
+  name  = "/${local.name}/MEDIA_BUCKET"
+  type  = "String"
+  value = aws_s3_bucket.media.bucket
+}

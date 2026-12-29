@@ -1,16 +1,33 @@
 # Car Dealer System
 
-Small staff-facing car dealer system (inventory, sales, trade-ins, financing, payments)
-built in Django as a three-discipline portfolio project: software engineering, data
-engineering, and DevOps.
+Small staff-facing car dealer system (inventory, sales, customers) built in Django as a
+three-discipline portfolio project: software engineering, data engineering, and DevOps.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    Staff[Staff browser] -->|HTTPS tunnel| App[Django + Gunicorn on EC2]
+    App --> PG[(Postgres on RDS)]
+    App --> S3[(Private S3 car photos)]
+    App -.errors.-> Sentry[Sentry, optional]
+    PG --> Pipe[Nightly pipeline: extract, dbt, tests]
+    Pipe -->|only if tests pass| Duck[(DuckDB report file)]
+    Duck --> App
+    CI[GitHub Actions: lint, tests, browser tests] -->|image| App
+```
+
+One Django app on one server, on purpose. The trade-off is downtime if that server
+fails. Kubernetes, Airflow, Celery and React are left out: none is justified by one
+app and one nightly job.
 
 ## Roles and artifacts
 
 | Discipline | Artifacts |
 |---|---|
-| Software engineering | `dealership/` Django app: Manager, Agent, Customer, Car, CarPhoto, Sale; staff CRUD; services; tests |
-| Data engineering | `analytics/` package (DuckDB marts + ETL), `refresh_analytics` command, `/reports/` dashboard |
-| DevOps | Dockerfile + compose, GitHub Actions (lint, tests, image to GHCR, deploy), backups/restore scripts, runbook, Terraform for AWS Free plan (EC2 + RDS + ECR + SSM + budget) |
+| Software engineering | `dealership/` Django app: Manager, Agent, Customer, Car, CarPhoto, Sale; staff UI for cars + photos, sales, and customers (Manager/Agent managed in admin); services; tests |
+| Data engineering | `analytics/` batch pipeline (Python extract, dbt models and data tests, DuckDB), run history, `/reports/` dashboard |
+| DevOps | Dockerfile + compose, GitHub Actions (lint, tests, browser tests, image to GHCR, deploy), backups, restore drill, runbook, Terraform for AWS Free plan (EC2 + RDS + ECR + SSM + budget) |
 
 ## Status
 
@@ -21,24 +38,69 @@ engineering, and DevOps.
 - [x] Phase 3: Docker, CI, GHCR, self-hosted runner deploy, backups
 - [x] Phase 4: AWS Free plan (EC2 + RDS via Terraform)
 
+## Data pipeline
+
+`python manage.py refresh_analytics` runs a daily-style batch pipeline:
+
+```mermaid
+flowchart LR
+    PG[(App database)] -->|Python extract, one snapshot| RAW[raw tables]
+    RAW --> STG[staging views]
+    STG --> SALES[sales]
+    STG --> INV[inventory_summary]
+    STG --> AGENT[agent_performance]
+    SALES --> MONTH[monthly_sales]
+    SALES --> MAKE[sales_by_make]
+    SALES --> AGENT
+    MONTH & MAKE & AGENT & INV --> GATE{dbt tests pass?}
+    GATE -->|yes| PUB[(analytics.duckdb)] --> UI[/reports/]
+    GATE -->|no| KEEP[keep the last good file]
+```
+
+- **Data tests:** unique sales, one sale per car, valid references, positive prices, and
+  report totals that match the app database.
+- **Safe publishing:** the new file replaces the old one only if every step passes.
+- **Run history:** every run, failed or not, is listed in the admin under *Pipeline runs*.
+- **Privacy:** customer email, phone, address and notes are never copied.
+
+### See a failure being caught
+
+```powershell
+python manage.py seed_demo
+python manage.py refresh_analytics
+python manage.py refresh_analytics --demo-bad-record
+```
+
+The last command duplicates one sale in a temporary copy. The `unique` test fails, nothing
+is published, and `/reports/` still shows the previous data. The app database is not touched.
+
+### Design choices
+
+- **Full rebuild each run:** simple and safe to repeat; it would not suit millions of rows.
+- **A timer, not Airflow:** there is one job. Airflow is worth it once several jobs depend
+  on each other.
+- **Pinned to dbt Core 1.x:** moving to dbt v2 is a separate, later decision.
+
 ## Layout
 
 ```
 config/          Django project (settings/base, dev, prod; urls; wsgi)
 dealership/      Main Django app (models, views, templates, tests, commands)
-analytics/       Analytics app (DuckDB ETL, report queries, /reports/ view, refresh_analytics command)
+analytics/       Reporting pipeline (etl.py, dbt/ project), report queries, /reports/ view
 templates/       Global templates (base, registration, dealership, analytics)
 static/          Static assets
 data/            Generated report database (analytics.duckdb), gitignored
+media/           Uploaded car photos, gitignored; served at /media/ to logged-in users only
 Dockerfile       Production image (python:3.12-slim, Gunicorn, non-root user)
 docker-compose.yml  db (Postgres 17) + web stack with named volumes
 docker/          Container entrypoint (runs migrations)
-scripts/         Backup and restore scripts
+scripts/         Backup, restore, restore drill and browser-test runner
+e2e/             Playwright browser tests
 docs/runbook.md  Deployment, runner, HTTPS tunnel, cron, backup/restore runbook
 docs/aws-runbook.md  AWS Free plan (EC2 + RDS) deploy, verify, costs, destroy
 infra/terraform/     Terraform: VPC, EC2 t4g.micro, RDS Postgres 17, ECR, SSM, OIDC roles, budget
 docker-compose.aws.yml  Web-only compose used on the AWS host (RDS instead of compose db)
-.github/workflows/ci.yml  Lint, test, GHCR build, self-hosted deploy, ECR push + SSM deploy
+.github/workflows/ci.yml  Lint, test, browser test, GHCR build, self-hosted deploy, ECR push + SSM deploy
 ```
 
 ## Quickstart (PowerShell)
@@ -52,6 +114,14 @@ python manage.py createsuperuser
 python manage.py runserver
 python manage.py test dealership analytics
 ruff check .
+```
+
+Browser tests start a throwaway Docker stack (production settings) and remove it afterwards:
+
+```powershell
+pip install -r requirements-e2e.txt
+playwright install chromium
+python scripts/e2e.py
 ```
 
 Copy `.env.example` to `.env` and set a real `SECRET_KEY` for anything beyond local dev.
@@ -72,7 +142,7 @@ deployment, Cloudflare Tunnel, cron jobs, and backup/restore.
 ## Deploy to AWS (Free plan)
 
 Terraform in `infra/terraform/` creates a small ARM EC2 host, a private RDS
-Postgres 17 database, an ECR repository, SSM parameters, GitHub OIDC roles, and
+Postgres 17 database, an ECR repository, SSM parameters, a private S3 bucket for car photos, GitHub OIDC roles, and
 a monthly budget alert. Pushing to `main` builds to ECR and deploys through SSM
 (no SSH, no long-lived AWS keys). `docs/aws-runbook.md` has the steps, cost
 notes, quick-tunnel URL command, and teardown (`terraform destroy`).
@@ -83,7 +153,10 @@ notes, quick-tunnel URL command, and teardown (`terraform destroy`).
 |---|---|---|
 | `SECRET_KEY` | Django secret key | dev-only insecure fallback (prod requires it) |
 | `DATABASE_URL` | Database connection (sqlite locally, Postgres in prod) | `sqlite:///db.sqlite3` |
-| `ALLOWED_HOSTS` | Comma-separated hosts (prod) | `localhost,127.0.0.1` |
+| `ALLOWED_HOSTS` | Comma-separated hosts | dev: `localhost,127.0.0.1`; prod: empty, so it must be set |
+| `MEDIA_BUCKET` | Private S3 bucket for car photos (written by Terraform on AWS) | empty: local disk |
+| `SENTRY_DSN` | Sentry error reporting; no request or customer data is sent | empty: off |
+| `DB_HOST` | Postgres host for `docker-compose.aws.yml` (RDS endpoint; written by Terraform) | none (required there) |
 | `LOG_LEVEL` | Root log level (prod) | `INFO` |
 | `ANALYTICS_DB_PATH` | DuckDB report database file (gitignored) | `data/analytics.duckdb` |
 | `POSTGRES_PASSWORD` | Database password for the compose `db` service (docker compose only) | `car_dealer` |

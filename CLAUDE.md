@@ -1,0 +1,73 @@
+# Car Dealer System
+
+Staff-only Django app for a small car dealership: inventory, sales, customers, reports.
+Portfolio project covering software engineering, data engineering, and DevOps.
+Keep it small and finished. See `README.md` for setup and layout.
+
+## Before you change anything
+
+- Read `dealership/models.py` before touching data. Never invent models, fields, or statuses.
+- If a business rule is unclear, ask. Do not guess.
+- Check that a library feature exists in the version pinned in `requirements.txt`.
+- Stay in the scope of the current task. Report unrelated problems; do not fix them silently.
+
+## Business rules
+
+- A car can be sold once. Recording a sale marks it `sold`.
+- An agent may only sell cars they are assigned to (`Car.agents`).
+- A sale makes the selling agent the customer's agent.
+- The sale price must be above zero. It may be higher than the list price.
+- Record sales with `create_sale` in `dealership/services.py`, not `Sale.objects.create`.
+
+## Code
+
+- Put business rules in models or services, not in views or templates.
+- Back important rules with a database constraint where possible.
+- Every page requires login, except the login page and `/healthz/`.
+- UI: reuse `templates/base.html` and the existing page patterns. Clear and practical, no decoration
+  for its own sake.
+- Reports read from DuckDB, never from the live database. DuckDB is rebuilt by
+  `refresh_analytics` (dbt models in `analytics/dbt/`); never edit it by hand. Every report change
+  needs a dbt test or a unit test.
+- Never edit a migration that is already on `main`. Add a new one.
+- Do not add a dependency or service without approval. Airflow, Kubernetes, Celery, and React were
+  considered and left out on purpose.
+
+## Checks before calling work done
+
+```powershell
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m ruff format --check .
+.\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
+.\.venv\Scripts\python.exe manage.py test dealership analytics --parallel 4
+.\.venv\Scripts\python.exe scripts/e2e.py   # browser tests; needs Docker
+```
+
+- Add tests with every behaviour change. A bug fix needs a test that fails without the fix.
+- `manage.py` uses dev settings. If you touch static files, media, hosts, cookies, or `DEBUG`, also
+  check with `DJANGO_SETTINGS_MODULE=config.settings.prod`.
+- Report real results. Say what was not run.
+- Update the README or runbook in the same change when setup or behaviour changes.
+
+## Git
+
+- One branch per task, from `main`. Never commit to `main` directly.
+- Commit format: `[TAG][CD-00] Description`, with a body saying what, why, and how to roll back.
+  Tags: `FEAT`, `FIX`, `REF`, `DOCS`, `TEST`, `CHORE`, `CI`.
+- This repo is on GitHub and uses `CD-xx` task IDs. GitLab ticket and Odoo guides do not apply here.
+- No AI attribution or co-author lines in commits or pull requests.
+- Merging, pushing to `main`, and force pushing need the owner's approval. A push to `main` can deploy.
+
+## AWS: Free plan only
+
+- Never do anything that upgrades the account to the paid plan, including joining AWS Organizations or
+  setting up Control Tower.
+- Never run `terraform apply` or `terraform destroy` without approval of the exact plan and its cost.
+- No NAT gateway, load balancer, multi-AZ database, or larger instances. Credits are limited, and the
+  account closes when they run out or after six months, whichever comes first.
+
+## Never
+
+- Commit or print secrets: `.env`, `*.tfvars`, `*.tfstate`, or SSM values.
+- Run `seed_demo --reset` or delete volumes outside a local or demo setup.
+- Use real customer data in tests, screenshots, or demos.

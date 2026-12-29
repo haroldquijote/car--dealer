@@ -47,6 +47,19 @@ resource "aws_iam_role_policy" "ec2_runtime" {
         ]
         Resource = [aws_ecr_repository.app.arn]
       },
+      {
+        Sid      = "ReadWriteCarPhotos"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = ["${aws_s3_bucket.media.arn}/*"]
+      },
+      {
+        # Without this, checking whether a file exists returns "forbidden".
+        Sid      = "ListCarPhotos"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = [aws_s3_bucket.media.arn]
+      },
     ]
   })
 }

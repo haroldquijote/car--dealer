@@ -127,8 +127,13 @@ class Sale(models.Model):
         return f"{self.car} sold to {self.customer} by {self.agent}"
 
     def clean(self):
-        if self.car_id and self._state.adding and self.car.status == Car.Status.SOLD:
+        # Rules for new sales only, so old sales stay editable if assignments change.
+        if not self._state.adding or not self.car_id:
+            return
+        if self.car.status == Car.Status.SOLD:
             raise ValidationError({"car": "This car is already marked as sold."})
+        if self.agent_id and not self.car.agents.filter(pk=self.agent_id).exists():
+            raise ValidationError({"agent": "This agent is not allowed to sell the selected car."})
 
     def save(self, *args, **kwargs):
         with transaction.atomic():

@@ -1,0 +1,18 @@
+name: car_dealer
+version: "1.0"
+profile: car_dealer
+
+model-paths: [models]
+macro-paths: [macros]
+test-paths: [tests]
+
+models:
+  car_dealer:
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +materialized: table
+
+flags:
+  send_anonymous_usage_stats: false

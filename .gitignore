@@ -8,6 +8,9 @@ db.sqlite3
 /backups/
 /staticfiles/
 *.duckdb
+analytics/dbt/target/
+analytics/dbt/logs/
+analytics/dbt/.user.yml
 .ruff_cache/
 .pytest_cache/
 .DS_Store

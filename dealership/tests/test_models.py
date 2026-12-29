@@ -116,6 +116,7 @@ class SaleTests(TestCase):
         self.agent = Agent.objects.create(manager=manager, name="Juan Dela Cruz")
         self.customer = Customer.objects.create(name="Carlo Ramos", agent=self.agent)
         self.car = make_car()
+        self.car.agents.add(self.agent)
 
     def make_sale(self, **overrides):
         data = {
