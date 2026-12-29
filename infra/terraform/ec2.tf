@@ -20,6 +20,13 @@ resource "aws_instance" "app" {
 
   # The boot script reads these, so they must exist first.
   depends_on = [
+    aws_ssm_parameter.secret_key,
+    aws_ssm_parameter.db_password,
+    aws_ssm_parameter.db_host, # waits for the database, which takes minutes
+    aws_ssm_parameter.db_name,
+    aws_ssm_parameter.db_user,
+    aws_ssm_parameter.allowed_hosts,
+    aws_ssm_parameter.web_image,
     aws_ssm_parameter.media_bucket,
     aws_ssm_parameter.sentry_dsn,
     aws_iam_role_policy.ec2_runtime,
