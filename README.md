@@ -19,7 +19,7 @@ engineering, and DevOps.
 - [x] Phase 1c: staff UI (dashboard, cars + photos, sales, customers)
 - [x] Phase 2: analytics ETL + DuckDB marts + reports dashboard
 - [x] Phase 3: Docker, CI, GHCR, self-hosted runner deploy, backups
-- [ ] Phase 4: AWS Free plan (EC2 + RDS via Terraform)
+- [x] Phase 4: AWS Free plan (EC2 + RDS via Terraform)
 
 ## Layout
 
