@@ -8,7 +8,7 @@ three-discipline portfolio project: software engineering, data engineering, and 
 | Discipline | Artifacts |
 |---|---|
 | Software engineering | `dealership/` Django app: Manager, Agent, Customer, Car, CarPhoto, Sale; staff UI for cars + photos, sales, and customers (Manager/Agent managed in admin); services; tests |
-| Data engineering | `analytics/` package (DuckDB marts + ETL), `refresh_analytics` command, `/reports/` dashboard |
+| Data engineering | `analytics/` batch pipeline (Python extract, dbt models and data tests, DuckDB), run history, `/reports/` dashboard |
 | DevOps | Dockerfile + compose, GitHub Actions (lint, tests, image to GHCR, deploy), backups/restore scripts, runbook, Terraform for AWS Free plan (EC2 + RDS + ECR + SSM + budget) |
 
 ## Status
@@ -20,12 +20,55 @@ three-discipline portfolio project: software engineering, data engineering, and 
 - [x] Phase 3: Docker, CI, GHCR, self-hosted runner deploy, backups
 - [x] Phase 4: AWS Free plan (EC2 + RDS via Terraform)
 
+## Data pipeline
+
+`python manage.py refresh_analytics` runs a daily-style batch pipeline:
+
+```mermaid
+flowchart LR
+    PG[(App database)] -->|Python extract, one snapshot| RAW[raw tables]
+    RAW --> STG[staging views]
+    STG --> SALES[sales]
+    STG --> INV[inventory_summary]
+    STG --> AGENT[agent_performance]
+    SALES --> MONTH[monthly_sales]
+    SALES --> MAKE[sales_by_make]
+    SALES --> AGENT
+    MONTH & MAKE & AGENT & INV --> GATE{dbt tests pass?}
+    GATE -->|yes| PUB[(analytics.duckdb)] --> UI[/reports/]
+    GATE -->|no| KEEP[keep the last good file]
+```
+
+- **Data tests:** unique sales, one sale per car, valid references, positive prices, and
+  report totals that match the app database.
+- **Safe publishing:** the new file replaces the old one only if every step passes.
+- **Run history:** every run, failed or not, is listed in the admin under *Pipeline runs*.
+- **Privacy:** customer email, phone, address and notes are never copied.
+
+### See a failure being caught
+
+```powershell
+python manage.py seed_demo
+python manage.py refresh_analytics
+python manage.py refresh_analytics --demo-bad-record
+```
+
+The last command duplicates one sale in a temporary copy. The `unique` test fails, nothing
+is published, and `/reports/` still shows the previous data. The app database is not touched.
+
+### Design choices
+
+- **Full rebuild each run:** simple and safe to repeat; it would not suit millions of rows.
+- **A timer, not Airflow:** there is one job. Airflow is worth it once several jobs depend
+  on each other.
+- **Pinned to dbt Core 1.x:** moving to dbt v2 is a separate, later decision.
+
 ## Layout
 
 ```
 config/          Django project (settings/base, dev, prod; urls; wsgi)
 dealership/      Main Django app (models, views, templates, tests, commands)
-analytics/       Analytics app (DuckDB ETL, report queries, /reports/ view, refresh_analytics command)
+analytics/       Reporting pipeline (etl.py, dbt/ project), report queries, /reports/ view
 templates/       Global templates (base, registration, dealership, analytics)
 static/          Static assets
 data/            Generated report database (analytics.duckdb), gitignored

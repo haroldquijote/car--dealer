@@ -1,0 +1,8 @@
+# The pipeline sets DBT_DUCKDB_PATH to a temporary file. No credentials live here.
+car_dealer:
+  target: build
+  outputs:
+    build:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH') }}"
+      threads: 1

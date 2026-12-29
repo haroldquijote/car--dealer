@@ -27,7 +27,8 @@ Keep it small and finished. See `README.md` for setup and layout.
 - UI: reuse `templates/base.html` and the existing page patterns. Clear and practical, no decoration
   for its own sake.
 - Reports read from DuckDB, never from the live database. DuckDB is rebuilt by
-  `refresh_analytics`; never edit it by hand.
+  `refresh_analytics` (dbt models in `analytics/dbt/`); never edit it by hand. Every report change
+  needs a dbt test or a unit test.
 - Never edit a migration that is already on `main`. Add a new one.
 - Do not add a dependency or service without approval. Airflow, Kubernetes, Celery, and React were
   considered and left out on purpose.
@@ -38,7 +39,8 @@ Keep it small and finished. See `README.md` for setup and layout.
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
-.\.venv\Scripts\python.exe manage.py test dealership analytics
+.\.venv\Scripts\python.exe manage.py test dealership analytics --parallel 4
+.\.venv\Scripts\python.exe scripts/e2e.py   # browser tests; needs Docker
 ```
 
 - Add tests with every behaviour change. A bug fix needs a test that fails without the fix.

@@ -59,7 +59,7 @@ jobs:
       - name: Check migrations are up to date
         run: python manage.py makemigrations --check --dry-run
       - name: Run tests
-        run: python manage.py test dealership analytics
+        run: python manage.py test dealership analytics --parallel 4
 
   e2e:
     needs: [lint, test]
