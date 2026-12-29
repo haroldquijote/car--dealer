@@ -173,6 +173,13 @@ Backups land in `/home/deploy/backups`; copy them off the server regularly
 
 ## Backups and restore
 
+Check that backups can actually be restored (reads the database, never changes
+it):
+
+```bash
+bash scripts/restore_drill.sh
+```
+
 `scripts/backup.sh` writes two files into `BACKUP_DIR` (default `backups/`):
 
 - `db-<UTC timestamp>.dump`: PostgreSQL custom-format dump (`pg_dump`)

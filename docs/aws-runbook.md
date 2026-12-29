@@ -6,6 +6,7 @@ What this creates in the AWS account (region `ap-northeast-1`, Tokyo):
 - EC2 `t4g.micro` (ARM, Amazon Linux 2023) running Docker + Docker Compose
 - RDS PostgreSQL 17 `db.t4g.micro`, 20 GB, private (only reachable from the web host)
 - ECR repository `car-dealer` (last 5 images kept, scan on push)
+- Private S3 bucket for car photos
 - SSM parameters `/car-dealer/*` holding the secret key, DB password, DB host, DB name/user, `ALLOWED_HOSTS`, `WEB_IMAGE`
 - IAM: EC2 role (SSM + ECR pull + read its parameters), GitHub OIDC roles for CI build (ECR push) and CI deploy (SSM SendCommand to the one instance)
 - AWS Budget `$40/month` with email alerts at 50% actual and 100% forecasted
@@ -41,6 +42,13 @@ tagged `Project=car-dealer`, `ManagedBy=terraform`.
 
 Local Terraform state (`terraform.tfstate`) stays on this machine and is
 gitignored. Do not delete it; it is the only mapping of what Terraform created.
+
+A change to the boot script (`user_data.sh.tftpl`) makes the next apply replace
+the web host. Photos (S3) and data (RDS) survive; the instance ID and tunnel URL
+change, so update `AWS_EC2_INSTANCE_ID` in GitHub and run the workflow again.
+
+After `terraform destroy`, set `AWS_DEPLOY_ENABLED` to `false` in GitHub until
+you apply again, or pushes to `main` fail at the AWS steps.
 
 ## 2. Set GitHub Actions repository variables
 
@@ -152,12 +160,48 @@ automatically. The Terraform configuration stays small on purpose:
 - ECR with a 5-image lifecycle policy
 - Budget alerts at 50% actual and 100% forecasted of `$40/month`
 
-Rough draw if left running continuously is in the low tens of dollars per month,
-which fits inside the credits, but check Billing -> Credits and AWS Budgets
-after the first day. No NAT gateway, load balancer, or multi-AZ database is
+Running continuously costs about **$33 a month** (Tokyo on-demand prices,
+checked 2026-12-30): RDS instance $18, EC2 $8, public IPv4 $4, database storage
+$3, host disk $1. S3 and ECR add cents. At that rate $160 of credits lasts under
+five months, and the account closes when they run out. **Apply when you need the
+demo and destroy afterwards.** A week of running costs about $8. No NAT gateway, load balancer, or multi-AZ database is
 created.
 
-## 7. Destroy (stop using credits)
+## 7. Day-two operations
+
+Run these on the host, in `/opt/car-dealer`.
+
+**Car photos** are stored in the private S3 bucket (`terraform output
+media_bucket`). Pages use signed links that expire after 10 minutes.
+`terraform destroy` deletes the bucket and its photos.
+
+**Reporting pipeline:** `car-dealer-pipeline.timer` runs it at 18:00 UTC. Run it
+once after the first deploy so the reports page is not empty.
+
+```bash
+docker compose -f docker-compose.aws.yml exec web python manage.py refresh_analytics
+systemctl list-timers car-dealer-pipeline.timer
+journalctl -u car-dealer-pipeline -n 30
+```
+
+Failed runs are listed in the admin under *Pipeline runs*.
+
+**Error reporting:** create a Sentry project (the free developer plan is enough),
+put its DSN in `terraform.tfvars` as `sentry_dsn`, and apply. No request or
+customer data is sent. Send a test event with:
+
+```bash
+docker compose -f docker-compose.aws.yml exec web python manage.py shell -c \
+  "import sentry_sdk; sentry_sdk.capture_message('test'); sentry_sdk.flush()"
+```
+
+**Restore drill:** proves the database can be restored, without changing it.
+
+```bash
+bash scripts/restore_drill.sh
+```
+
+## 8. Destroy (stop using credits)
 
 ```powershell
 cd infra\terraform
@@ -170,7 +214,7 @@ images, SSM parameters, IAM roles, and the budget. Also remove the six GitHub
 repository variables or set `AWS_DEPLOY_ENABLED` to `false`/delete it, otherwise
 `deploy-aws` will fail. The local `terraform.tfstate` is left behind (gitignored).
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 - **`terraform apply` fails on budget**: the account's IAM role may need the
   budget tags or email confirmed; check the error and re-run `terraform apply`.
