@@ -75,5 +75,30 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
 
+cat > /etc/systemd/system/car-dealer-pipeline.service <<'EOF'
+[Unit]
+Description=Car dealer reporting pipeline
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/car-dealer
+ExecStart=/usr/bin/docker compose -f docker-compose.aws.yml exec -T web python manage.py refresh_analytics
+EOF
+
+cat > /etc/systemd/system/car-dealer-pipeline.timer <<'EOF'
+[Unit]
+Description=Run the reporting pipeline every night
+
+[Timer]
+OnCalendar=*-*-* 18:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
 systemctl daemon-reload
 systemctl enable --now cloudflared-quick
+systemctl enable --now car-dealer-pipeline.timer

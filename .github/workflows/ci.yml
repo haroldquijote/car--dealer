@@ -187,7 +187,7 @@ jobs:
           set -euo pipefail
           REGISTRY="${ECR_REPOSITORY%%/*}"
           COMMANDS=$(cat <<EOF
-          ["set -euo pipefail", "cd /opt/car-dealer", "git pull --ff-only", "sed -i 's|^WEB_IMAGE=.*|WEB_IMAGE=${ECR_REPOSITORY}:${IMAGE_TAG}|' .env", "aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${REGISTRY}", "docker compose -f docker-compose.aws.yml pull web", "docker compose -f docker-compose.aws.yml up -d --no-build --remove-orphans", "docker compose -f docker-compose.aws.yml ps"]
+          ["set -euo pipefail", "cd /opt/car-dealer", "git pull --ff-only", "sed -i 's|^WEB_IMAGE=.*|WEB_IMAGE=${ECR_REPOSITORY}:${IMAGE_TAG}|' .env", "aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${REGISTRY}", "docker compose -f docker-compose.aws.yml pull web", "docker compose -f docker-compose.aws.yml up -d --no-build --remove-orphans", "docker compose -f docker-compose.aws.yml ps", "docker image prune -af --filter until=24h"]
           EOF
           )
           COMMAND_ID=$(aws ssm send-command \
