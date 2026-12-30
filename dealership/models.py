@@ -127,13 +127,23 @@ class Sale(models.Model):
         return f"{self.car} sold to {self.customer} by {self.agent}"
 
     def clean(self):
+        errors = {}
+        # Applies to new and edited sales alike.
+        if self.sold_at and self.sold_at > timezone.now():
+            errors["sold_at"] = "A sale cannot be dated in the future."
         # Rules for new sales only, so old sales stay editable if assignments change.
-        if not self._state.adding or not self.car_id:
-            return
-        if self.car.status == Car.Status.SOLD:
-            raise ValidationError({"car": "This car is already marked as sold."})
-        if self.agent_id and not self.car.agents.filter(pk=self.agent_id).exists():
-            raise ValidationError({"agent": "This agent is not allowed to sell the selected car."})
+        if self._state.adding and self.car_id:
+            if self.car.status == Car.Status.SOLD:
+                errors["car"] = "This car is already marked as sold."
+            if (
+                self.agent_id
+                and not Agent.objects.filter(pk=self.agent_id, is_active=True).exists()
+            ):
+                errors["agent"] = "This agent is inactive and cannot record sales."
+            elif self.agent_id and not self.car.agents.filter(pk=self.agent_id).exists():
+                errors["agent"] = "This agent is not allowed to sell the selected car."
+        if errors:
+            raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
         with transaction.atomic():
