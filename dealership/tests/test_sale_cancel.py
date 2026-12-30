@@ -257,11 +257,11 @@ def record_row_locks(test):
 
 
 class CancelSaleLockOrderTests(SaleFixtureMixin, TestCase):
-    def test_cancel_takes_the_car_lock_then_the_sale_lock(self):
-        # Fails if either lock is removed, or if they are taken in the other order.
+    def test_cancel_takes_the_car_then_sale_then_customer_lock(self):
+        # Fails if a lock is removed, or if they are taken in another order.
         locks = record_row_locks(self)
         cancel_sale(sale=self.sale, user=self.manager_user, reason=REASON)
-        self.assertEqual(locks, ["Car", "Sale"])
+        self.assertEqual(locks, ["Car", "Sale", "Customer"])
 
 
 class CancelSaleRaceTests(TransactionTestCase):
@@ -555,7 +555,7 @@ class CancelSaleAdminTests(SaleFixtureMixin, TestCase):
         self.assertIsNone(self.sale.cancelled_at)
         self.assertEqual(self.sale.cancel_reason, "")
 
-    def test_cancelled_sale_resaved_in_admin_after_car_sold_elsewhere(self):
+    def test_cancelled_sale_is_not_saved_in_admin_even_after_car_sold_elsewhere(self):
         cancel_sale(sale=self.sale, user=self.manager_user, reason=REASON)
         other = Customer.objects.create(name="Liza Mercado", agent=self.agent)
         create_sale(
@@ -567,6 +567,7 @@ class CancelSaleAdminTests(SaleFixtureMixin, TestCase):
         self.assertEqual(self.car.status, Car.Status.SOLD)
         self.sale.refresh_from_db()
         self.assertIsNotNone(self.sale.cancelled_at)
+        self.assertEqual(self.sale.sale_price, Decimal("1300000.00"))
 
     def test_admin_list_shows_cancelled_state(self):
         cancel_sale(sale=self.sale, user=self.manager_user, reason=REASON)
@@ -737,9 +738,14 @@ class ReverseMigrationGuardTests(TransactionTestCase):
 
     def test_reverse_is_refused_with_data_intact_while_a_sale_is_cancelled(self):
         cancel_sale(sale=self.sale, user=self.manager_user, reason=REASON)
-        with self.assertRaisesMessage(RuntimeError, "Cannot reverse migration 0002"):
+        # 0003 is reversed first and refuses before it drops anything, so 0002 stays applied.
+        with self.assertRaisesMessage(RuntimeError, "Cannot reverse migration 0003"):
             call_command("migrate", "dealership", "0001", verbosity=0)
         self.assertTrue(self.applied())
+        self.assertTrue(
+            ("dealership", "0003_sale_previous_agent")
+            in MigrationRecorder(connection).applied_migrations()
+        )
         self.sale.refresh_from_db()
         self.assertIsNotNone(self.sale.cancelled_at)
         self.assertEqual(self.sale.cancelled_by, self.manager_user)

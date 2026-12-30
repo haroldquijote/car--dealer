@@ -163,7 +163,34 @@ class CancelSaleForm(forms.Form):
     )
 
 
+SOLD_CAR_MESSAGE = "This car is already marked as sold."
+
+
+def _is_sold_car_id(value):
+    text = "" if value is None else str(value)
+    # Digits only and few enough for the database; anything else is not a car.
+    if not (text.isdecimal() and len(text) <= 18):
+        return False
+    return Car.objects.filter(pk=text, status=Car.Status.SOLD).exists()
+
+
+class SaleCarField(forms.ModelChoiceField):
+    """A car is choosable only while it is free, so a car sold after the form was shown
+    would read as "not a valid choice". Report that case as sold instead."""
+
+    def to_python(self, value):
+        try:
+            return super().to_python(value)
+        except forms.ValidationError:
+            if _is_sold_car_id(value):
+                raise forms.ValidationError(SOLD_CAR_MESSAGE, code="sold") from None
+            raise
+
+
 class SaleForm(forms.ModelForm):
+    # Declared so the sold message applies; the choices are narrowed in __init__.
+    car = SaleCarField(queryset=Car.objects.all())
+
     class Meta:
         model = Sale
         fields = ["car", "customer", "agent", "sale_price", "sold_at"]
