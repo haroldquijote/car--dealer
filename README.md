@@ -86,7 +86,11 @@ is published, and `/reports/` still shows the previous data. The app database is
 - Sale times are entered and shown in Asia/Manila (`TIME_ZONE`). They are stored in UTC.
 - Report months are grouped in UTC, so a sale before 8:00 AM Manila time on the 1st counts in the previous month.
 - A sale cannot be dated in the future, and an inactive agent cannot record a new sale.
-- A car is Sold exactly when it has a sale: staff cannot set a car to Sold by hand, and a car with a sale cannot be changed to Available or Reserved.
+- A car is Sold exactly when it has a sale that counts (one not cancelled): staff cannot set a car to Sold by hand, and a car with a sale cannot be changed to Available or Reserved.
+- **Cancelling:** a manager opens a sale and clicks *Cancel sale*, gives a reason, and confirms. The sale stays in the history, marked Cancelled with who, when and why. The car becomes Available and can be sold again. A cancelled sale leaves the reports, including the month it was made in. Nobody can delete a sale, including in the admin.
+- **Managers:** a login is a manager if it is in the *Managers* group, or is an active superuser. To make a login a manager, open the admin, go to Users, pick the login, and add it to the *Managers* group. The group is created by the migration with nobody in it.
+- **Rollback limit:** migration `0002` can be reversed only while no sale has ever been cancelled. The reverse is refused otherwise, and nothing is changed. Take a backup before deploying it.
+- **Older image:** rolling back the image does not reverse the migration. An older image treats a cancelled sale as a sale that counts (its car stays locked as Sold in the car form). On an older image, the car page of a resold car returns an error. Recording a sale still works for cars that were never cancelled, but a car with a cancelled sale is refused with "Sale with this Car already exists".
 
 ## Layout
 

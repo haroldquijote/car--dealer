@@ -34,7 +34,8 @@ Run only one agent at a time in this folder, because they share its files.
 
 ## Business rules
 
-- A car can be sold once. Recording a sale marks it `sold`.
+- A car can have only one sale that counts. Recording a sale marks it `sold`. A manager can cancel
+  that sale, which frees the car.
 - An agent may only sell cars they are assigned to (`Car.agents`).
 - A sale makes the selling agent the customer's agent.
 - The sale price must be above zero. It may be higher than the list price.

@@ -6,12 +6,22 @@ from pathlib import Path
 
 import duckdb
 import pandas as pd
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 
 from analytics.etl import refresh_warehouse
 from dealership.models import Agent, Car, Customer, Manager
-from dealership.services import create_sale
+from dealership.services import cancel_sale, create_sale
+
+
+def make_user(username, *, manager=False):
+    user = get_user_model().objects.create_user(username, password="pass12345")
+    if manager:
+        group, _ = Group.objects.get_or_create(name="Managers")
+        user.groups.add(group)
+    return user
 
 
 class WarehouseDirMixin:
@@ -154,6 +164,38 @@ class WarehouseETLTests(WarehouseDirMixin, TestCase):
         for name in tables:
             pd.testing.assert_frame_equal(first[name], self.query(f"SELECT * FROM {name}"))
         self.assertEqual(len(self.query("SELECT * FROM etl_runs")), 1)
+
+    def test_cancelled_sale_drops_out_of_reports_and_car_is_available(self):
+        refresh_warehouse()
+        before = self.query("SELECT * FROM monthly_sales ORDER BY sold_month")
+        manager = make_user("maria", manager=True)
+
+        cancel_sale(sale=self.honda_sale, user=manager, reason="Financing fell through")
+        refresh_warehouse()
+
+        sales = self.query("SELECT * FROM sales ORDER BY sold_at")
+        self.assertEqual(sales["sale_id"].tolist(), [self.toyota_sale.pk])
+        monthly = self.query("SELECT * FROM monthly_sales ORDER BY sold_month")
+        self.assertEqual(monthly["sold_month"].tolist(), ["2026-01"])
+        self.assertEqual(monthly["units_sold"].tolist(), [1])
+        self.assertEqual(monthly["revenue"].tolist(), [1215000.0])
+        self.assertEqual(
+            float(before["revenue"].sum()) - float(monthly["revenue"].sum()),
+            950000.0,
+        )
+        by_make = self.query("SELECT * FROM sales_by_make ORDER BY make")
+        self.assertEqual(by_make["make"].tolist(), ["Toyota"])
+        juan = self.query("SELECT * FROM agent_performance WHERE agent_name = 'Juan Dela Cruz'")
+        self.assertEqual(int(juan.loc[0, "sales_count"]), 1)
+        self.assertEqual(float(juan.loc[0, "revenue"]), 1215000.0)
+
+        inventory = self.query("SELECT * FROM inventory_summary ORDER BY status")
+        self.assertEqual(inventory["status"].tolist(), ["available", "reserved", "sold"])
+        self.assertEqual(inventory["units"].tolist(), [2, 1, 1])
+        self.assertEqual(inventory["total_value"].tolist(), [1700000.0, 500000.0, 1350000.0])
+
+        runs = self.query("SELECT * FROM etl_runs")
+        self.assertEqual(int(runs.loc[0, "sales_count"]), 1)
 
     def test_refresh_leaves_only_warehouse_file_in_directory(self):
         refresh_warehouse()

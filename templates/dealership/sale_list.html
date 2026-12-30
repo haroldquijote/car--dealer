@@ -15,7 +15,7 @@
     <tbody>
     {% for sale in sales %}
       <tr>
-        <td>{{ sale.car }}</td>
+        <td>{{ sale.car }}{% if sale.is_cancelled %} <span class="badge bg-secondary">Cancelled</span>{% endif %}</td>
         <td><a href="{% url 'dealership:customer_detail' pk=sale.customer.pk %}">{{ sale.customer }}</a></td>
         <td>{{ sale.agent }}</td>
         <td>{{ sale.sale_price|floatformat:2 }}</td>

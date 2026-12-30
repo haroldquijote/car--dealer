@@ -40,7 +40,8 @@ class CarForm(forms.ModelForm):
     def _set_status_choices(self):
         status = self.fields["status"]
         has_sale = (
-            self.instance.pk is not None and Sale.objects.filter(car_id=self.instance.pk).exists()
+            self.instance.pk is not None
+            and Sale.objects.active().filter(car_id=self.instance.pk).exists()
         )
         if has_sale:
             # Locked: the car stays Sold, and the only choice says so.
@@ -153,6 +154,13 @@ class CustomerForm(forms.ModelForm):
         self.fields["agent"].queryset = Agent.objects.filter(
             Q(is_active=True) | Q(pk=self.instance.agent_id)
         )
+
+
+class CancelSaleForm(forms.Form):
+    reason = forms.CharField(
+        label="Reason for cancelling",
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
 
 
 class SaleForm(forms.ModelForm):

@@ -6,7 +6,7 @@ models:
       - name: sale_id
         data_tests: [unique, not_null]
       - name: car_id
-        description: A car can be sold once.
+        description: A car can have only one sale that counts. A manager can cancel it, which frees the car.
         data_tests:
           - unique
           - not_null

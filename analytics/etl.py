@@ -70,9 +70,11 @@ def extract():
         if set_snapshot:
             with connection.cursor() as cursor:
                 cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        # Cancelled sales are left out of the reports and of the totals they are checked against.
+        active_sales = Sale.objects.active()
         sales = [
             (*row[:-1], row[-1].astimezone(UTC).replace(tzinfo=None))
-            for row in Sale.objects.order_by("sold_at", "id").values_list(
+            for row in active_sales.order_by("sold_at", "id").values_list(
                 "id", "car_id", "customer_id", "agent_id", "sale_price", "sold_at"
             )
         ]
@@ -81,7 +83,7 @@ def extract():
                 "id", "vin", "make", "model", "year", "color", "price", "status"
             )
         )
-        totals = Sale.objects.aggregate(revenue=Sum("sale_price"))
+        totals = active_sales.aggregate(revenue=Sum("sale_price"))
         return {
             "managers": list(Manager.objects.order_by("id").values_list("id", "name")),
             "agents": list(
@@ -92,7 +94,7 @@ def extract():
             ),
             "cars": cars,
             "sales": sales,
-            "source_totals": [(Sale.objects.count(), totals["revenue"] or 0, Car.objects.count())],
+            "source_totals": [(active_sales.count(), totals["revenue"] or 0, Car.objects.count())],
         }
 
 
