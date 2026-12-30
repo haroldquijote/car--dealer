@@ -1,10 +1,13 @@
+import json
 import tempfile
 from io import StringIO
 
 from django.core.management import call_command
 from django.db.models import Count
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
+from PIL import Image
 
+from dealership.management.commands.seed_demo import CAR_MODELS, DEMO_PHOTOS
 from dealership.models import Agent, Car, CarPhoto, Customer, Manager, Sale
 
 
@@ -49,8 +52,44 @@ class SeedDemoTests(TestCase):
         call_command("seed_demo", stdout=StringIO())
         self.assertEqual(demo_counts(), first)
 
+    def test_each_model_has_two_cars_that_match_its_photo(self):
+        call_command("seed_demo", stdout=StringIO())
+        credits = {
+            credit["car"]: credit
+            for credit in json.loads((DEMO_PHOTOS / "credits.json").read_text(encoding="utf-8"))
+        }
+        for make, model, _, color, (first_year, last_year) in CAR_MODELS:
+            cars = Car.objects.filter(make=make, model=model)
+            self.assertEqual(cars.count(), 2, model)
+            credit = credits[f"{make} {model}"]
+            for car in cars:
+                self.assertEqual(car.color, color)
+                self.assertTrue(first_year <= car.year <= last_year, car)
+                photo = car.photos.get()
+                self.assertTrue(photo.is_primary)
+                self.assertIn(credit["author"], photo.caption)
+                self.assertIn(credit["licence"], photo.caption)
+                with photo.image.open() as stored:
+                    self.assertEqual(stored.read(), (DEMO_PHOTOS / credit["file"]).read_bytes())
+
     def test_seed_reset_recreates_data(self):
         call_command("seed_demo", stdout=StringIO())
         first = demo_counts()
         call_command("seed_demo", "--reset", stdout=StringIO())
         self.assertEqual(demo_counts(), first)
+
+
+class DemoPhotoFilesTests(SimpleTestCase):
+    def test_every_model_has_one_small_photo_and_a_full_credit(self):
+        credits = json.loads((DEMO_PHOTOS / "credits.json").read_text(encoding="utf-8"))
+        models = [f"{make} {model}" for make, model, *_ in CAR_MODELS]
+        self.assertCountEqual([credit["car"] for credit in credits], models)
+        files = [path.name for path in DEMO_PHOTOS.iterdir() if path.name != "credits.json"]
+        self.assertCountEqual([credit["file"] for credit in credits], files)
+        for credit in credits:
+            for key in ("title", "author", "licence", "licence_url", "source", "edits"):
+                self.assertTrue(credit[key], f"{credit['car']}: {key}")
+            path = DEMO_PHOTOS / credit["file"]
+            self.assertLess(path.stat().st_size, 200_000, credit["file"])
+            with Image.open(path) as image:
+                self.assertEqual(image.size, (1200, 750), credit["file"])

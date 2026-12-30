@@ -131,6 +131,21 @@ class CarListViewTests(DealershipViewTestCase):
         self.assertContains(response, "Corolla")
         self.assertContains(response, "Civic")
 
+    def test_card_shows_the_main_photo_price_status_and_mileage(self):
+        CarPhoto.objects.create(car=self.car, image=make_image("side.jpg"), position=0)
+        main = CarPhoto.objects.create(
+            car=self.car, image=make_image("front.jpg"), is_primary=True, position=1
+        )
+        Car.objects.filter(pk=self.car.pk).update(mileage=45000, color="White")
+        response = self.client.get(reverse("dealership:car_list"))
+        self.assertContains(response, reverse("dealership:car_detail", args=[self.car.pk]))
+        self.assertContains(response, "2024 Toyota Corolla")
+        self.assertContains(response, "₱1,350,000.00")
+        self.assertContains(response, "45,000 km · White")
+        self.assertContains(response, f'src="{main.image.url}" alt="" loading="lazy"', count=1)
+        self.assertNotContains(response, "side")
+        self.assertContains(response, "No photo", count=1)  # The other car.
+
     def test_search_filters_by_make_model_vin_or_color(self):
         response = self.client.get(reverse("dealership:car_list"), {"q": "corolla"})
         self.assertContains(response, "Corolla")
@@ -291,6 +306,28 @@ class CarDetailViewTests(DealershipViewTestCase):
         self.assertContains(response, "Juan Dela Cruz")
         self.assertContains(response, "No photos")
         self.assertContains(response, f"?car={self.car.pk}")
+
+    def test_mileage_shows_km(self):
+        Car.objects.filter(pk=self.car.pk).update(mileage=45000)
+        response = self.client.get(reverse("dealership:car_detail", args=[self.car.pk]))
+        self.assertContains(response, "45,000 km")
+
+    def test_has_a_back_button_to_the_car_list(self):
+        response = self.client.get(reverse("dealership:car_detail", args=[self.car.pk]))
+        self.assertContains(
+            response,
+            f'<a id="back" class="btn btn-outline-primary mb-3 no-print" '
+            f'href="{reverse("dealership:car_list")}">Back</a>',
+            html=True,
+        )
+
+    def test_one_photo_shows_its_caption_and_no_small_photos(self):
+        CarPhoto.objects.create(
+            car=self.car, image=make_image(), is_primary=True, caption="Photo: A <b>, CC0"
+        )
+        response = self.client.get(reverse("dealership:car_detail", args=[self.car.pk]))
+        self.assertContains(response, "Photo: A &lt;b&gt;, CC0")
+        self.assertNotContains(response, "photo-picks")
 
     def test_shows_primary_photo_and_other_photos(self):
         primary = CarPhoto.objects.create(

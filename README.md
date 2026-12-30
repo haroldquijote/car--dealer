@@ -105,7 +105,7 @@ config/          Django project (settings/base, dev, prod; urls; wsgi)
 dealership/      Main Django app (models, views, templates, tests, commands)
 analytics/       Reporting pipeline (etl.py, dbt/ project), report queries, /reports/ view
 templates/       Global templates (base, registration, dealership, analytics)
-static/          Shared styles (css/site.css) and the IBM Plex Sans font files
+static/          Shared styles (css/site.css), the car page script (js/car.js) and the IBM Plex Sans font files
 data/            Generated report database (analytics.duckdb), gitignored
 media/           Uploaded car photos, gitignored; served at /media/ to logged-in users only
 Dockerfile       Production image (python:3.12-slim, Gunicorn, non-root user)
@@ -133,6 +133,9 @@ python manage.py test dealership analytics
 ruff check .
 ```
 
+`seed_demo` skips a database that already has data. To replace older demo cars with the ones that have real photos,
+run `python manage.py seed_demo --reset`. It **deletes all dealership data first**, so use it only on a local or demo setup.
+
 Browser tests start a throwaway Docker stack (production settings) and remove it afterwards:
 
 ```powershell
@@ -142,6 +145,12 @@ python scripts/e2e.py
 ```
 
 Copy `.env.example` to `.env` and set a real `SECRET_KEY` for anything beyond local dev.
+
+## Demo photo credits
+
+The demo car photos in `dealership/demo_photos/` come from Wikimedia Commons. `credits.json` lists the source,
+photographer, licence and edits of each one. The edited photos keep the licence of the original (CC BY-SA, CC BY or CC0),
+not the licence of this project's code. Two demo cars of the same model share one photo.
 
 ## Run with Docker
 

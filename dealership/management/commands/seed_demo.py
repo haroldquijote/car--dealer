@@ -1,14 +1,14 @@
+import json
 import random
 import re
 from datetime import timedelta
 from decimal import Decimal
-from io import BytesIO
+from pathlib import Path
 
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
-from PIL import Image, ImageDraw
 
 from dealership.models import Agent, Car, CarPhoto, Customer, Manager, Sale
 from dealership.services import create_sale
@@ -49,35 +49,29 @@ LAST_NAMES = [
 
 MANAGER_NAMES = ["Maria Santos", "Jose Reyes"]
 
+# Color and years match the demo photo of each model, so the picture is never wrong.
 CAR_MODELS = [
-    ("Toyota", "Vios", Decimal("850000")),
-    ("Toyota", "Corolla Altis", Decimal("1350000")),
-    ("Toyota", "Fortuner", Decimal("2450000")),
-    ("Toyota", "Wigo", Decimal("650000")),
-    ("Mitsubishi", "Mirage", Decimal("760000")),
-    ("Mitsubishi", "Montero Sport", Decimal("2600000")),
-    ("Mitsubishi", "Xpander", Decimal("1250000")),
-    ("Honda", "City", Decimal("1050000")),
-    ("Honda", "Civic", Decimal("1650000")),
-    ("Honda", "CR-V", Decimal("2300000")),
-    ("Nissan", "Almera", Decimal("980000")),
-    ("Nissan", "Navara", Decimal("1750000")),
-    ("Suzuki", "Ertiga", Decimal("1050000")),
-    ("Hyundai", "Stargazer", Decimal("1150000")),
-    ("Ford", "Ranger", Decimal("1800000")),
-    ("Ford", "Territory", Decimal("1500000")),
-    ("Kia", "Seltos", Decimal("1400000")),
-    ("Isuzu", "mu-X", Decimal("2100000")),
+    ("Toyota", "Vios", Decimal("850000"), "Red", (2020, 2023)),
+    ("Toyota", "Corolla Altis", Decimal("1350000"), "White", (2019, 2022)),
+    ("Toyota", "Fortuner", Decimal("2450000"), "Black", (2021, 2023)),
+    ("Toyota", "Wigo", Decimal("650000"), "Silver", (2023, 2025)),
+    ("Mitsubishi", "Mirage G4", Decimal("760000"), "Silver", (2021, 2024)),
+    ("Mitsubishi", "Montero Sport", Decimal("2600000"), "White", (2020, 2023)),
+    ("Mitsubishi", "Xpander", Decimal("1250000"), "Silver", (2022, 2024)),
+    ("Honda", "City", Decimal("1050000"), "Red", (2021, 2022)),
+    ("Honda", "Civic", Decimal("1650000"), "White", (2022, 2023)),
+    ("Honda", "CR-V", Decimal("2300000"), "Blue", (2020, 2022)),
+    ("Nissan", "Almera", Decimal("980000"), "Red", (2022, 2023)),
+    ("Nissan", "Navara", Decimal("1750000"), "Silver", (2019, 2020)),
+    ("Suzuki", "Ertiga", Decimal("1050000"), "Gray", (2019, 2021)),
+    ("Hyundai", "Stargazer", Decimal("1150000"), "Gray", (2022, 2024)),
+    ("Ford", "Ranger", Decimal("1800000"), "Blue", (2023, 2025)),
+    ("Ford", "Territory", Decimal("1500000"), "White", (2023, 2024)),
+    ("Kia", "Seltos", Decimal("1400000"), "Blue", (2020, 2022)),
+    ("Isuzu", "mu-X", Decimal("2100000"), "Black", (2023, 2024)),
 ]
 
-COLOR_RGB = {
-    "White": (245, 245, 245),
-    "Silver": (192, 192, 192),
-    "Black": (40, 40, 40),
-    "Gray": (128, 128, 128),
-    "Red": (200, 30, 30),
-    "Blue": (30, 80, 200),
-}
+DEMO_PHOTOS = Path(__file__).resolve().parents[2] / "demo_photos"
 
 STREETS = [
     "Rizal Street",
@@ -101,15 +95,10 @@ def _phone(rng):
     return f"09{rng.randint(100000000, 999999999)}"
 
 
-def _placeholder_image(make, model, year, color, vin):
-    background = COLOR_RGB[color]
-    image = Image.new("RGB", (800, 500), background)
-    text_color = (255, 255, 255) if color in {"Black", "Blue", "Red"} else (20, 20, 20)
-    ImageDraw.Draw(image).text((30, 30), f"{year} {make} {model}", fill=text_color)
-    buffer = BytesIO()
-    image.save(buffer, format="JPEG", quality=80)
-    filename = re.sub(r"[^a-z0-9]+", "-", f"{make} {model} {year}".lower()).strip("-")
-    return ContentFile(buffer.getvalue(), name=f"{filename}-{vin}.jpg")
+def _demo_photos():
+    """Photo credits by car name. See demo_photos/credits.json."""
+    credits = json.loads((DEMO_PHOTOS / "credits.json").read_text(encoding="utf-8"))
+    return {credit["car"]: credit for credit in credits}
 
 
 class Command(BaseCommand):
@@ -201,14 +190,15 @@ class Command(BaseCommand):
                 )
             )
 
+        photos = _demo_photos()
+        models = CAR_MODELS * 2
+        rng.shuffle(models)
         cars = []
-        for i in range(36):
-            make, model, base_price = rng.choice(CAR_MODELS)
-            year = rng.randint(2019, 2025)
+        for i, (make, model, base_price, color, years) in enumerate(models):
+            year = rng.randint(*years)
             price = (base_price * Decimal(f"{rng.uniform(0.88, 1.05):.2f}")).quantize(
                 Decimal("1000")
             )
-            color = rng.choice(list(COLOR_RGB))
             mileage = max(0, (now.year - year) * rng.randint(6000, 14000) + rng.randint(0, 4000))
             vin = f"DEMO{i:013d}"
             car = Car.objects.create(
@@ -222,12 +212,15 @@ class Command(BaseCommand):
                 description=f"Demo unit: {year} {make} {model} in {color}.",
             )
             car.agents.set(rng.sample(agents, rng.randint(1, 3)))
+            credit = photos[f"{make} {model}"]
             CarPhoto.objects.create(
                 car=car,
-                image=_placeholder_image(make, model, year, color, vin),
+                image=ContentFile(
+                    (DEMO_PHOTOS / credit["file"]).read_bytes(), name=f"{vin}-{credit['file']}"
+                ),
                 is_primary=True,
                 position=0,
-                caption=f"{year} {make} {model}",
+                caption=f"Photo: {credit['author']}, {credit['licence']} ({credit['edits']})",
             )
             cars.append(car)
 

@@ -27,35 +27,29 @@
 </form>
 
 {% if cars %}
-<div class="card">
-<div class="table-responsive">
-  <table class="table align-middle mb-0">
-    <thead>
-      <tr><th>Photo</th><th>Car</th><th>VIN</th><th class="price">Price</th><th>Status</th><th></th></tr>
-    </thead>
-    <tbody>
-    {% for car in cars %}
-      <tr>
-        <td>
-          {% for photo in car.photos.all %}
-            {% if forloop.first %}
-              <img src="{{ photo.image.url }}" alt="{{ car }}" class="car-thumb">
-            {% endif %}
-          {% empty %}
-            <span class="text-muted small">No photo</span>
-          {% endfor %}
-        </td>
-        <td><a href="{% url 'dealership:car_detail' pk=car.pk %}">{{ car.make }} {{ car.model }} ({{ car.year }})</a></td>
-        <td><code>{{ car.vin }}</code></td>
-        <td class="price">{{ car.price|peso }}</td>
-        <td><span class="status status-{{ car.status }}">{{ car.get_status_display }}</span></td>
-        <td><a href="{% url 'dealership:car_edit' pk=car.pk %}">Edit</a></td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</div>
-</div>
+<ul class="car-grid">
+  {% for car in cars %}
+    <li class="card car-card">
+      <div class="car-photo">
+        {% with photo=car.photos.all.0 %}
+          {% if photo %}
+            <img src="{{ photo.image.url }}" alt="" loading="lazy">
+          {% else %}
+            <span>No photo</span>
+          {% endif %}
+        {% endwith %}
+      </div>
+      <div class="car-card-body">
+        <div class="car-card-top">
+          <h2><a class="stretched-link" href="{% url 'dealership:car_detail' pk=car.pk %}">{{ car.year }} {{ car.make }} {{ car.model }}</a></h2>
+          <span class="status status-{{ car.status }}">{{ car.get_status_display }}</span>
+        </div>
+        <p class="car-price">{{ car.price|peso }}</p>
+        <p class="car-meta">{{ car.mileage|km }}{% if car.color %} · {{ car.color }}{% endif %}</p>
+      </div>
+    </li>
+  {% endfor %}
+</ul>
 {% else %}
 <p class="text-muted">No cars found.</p>
 {% endif %}
