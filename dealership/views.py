@@ -1,6 +1,6 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, transaction
 from django.db.models import Count, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -105,16 +105,20 @@ def car_create(request):
 
 @login_required
 def car_edit(request, pk):
-    car = get_object_or_404(Car, pk=pk)
     if request.method == "POST":
-        form = CarForm(request.POST, instance=car)
-        formset = CarPhotoFormSet(request.POST, request.FILES, instance=car)
-        if form.is_valid() and formset.is_valid():
-            form.save()
-            formset.save()
-            messages.success(request, "Car updated.")
-            return redirect("dealership:car_detail", pk=car.pk)
+        # Lock the car before validating, and hold the lock until the save commits.
+        # A sale recorded in between then waits, so the full-row save can't undo it.
+        with transaction.atomic():
+            car = get_object_or_404(Car.objects.select_for_update(), pk=pk)
+            form = CarForm(request.POST, instance=car)
+            formset = CarPhotoFormSet(request.POST, request.FILES, instance=car)
+            if form.is_valid() and formset.is_valid():
+                form.save()
+                formset.save()
+                messages.success(request, "Car updated.")
+                return redirect("dealership:car_detail", pk=car.pk)
     else:
+        car = get_object_or_404(Car, pk=pk)
         form = CarForm(instance=car)
         formset = CarPhotoFormSet(instance=car)
     return render(

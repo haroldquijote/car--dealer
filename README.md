@@ -86,6 +86,7 @@ is published, and `/reports/` still shows the previous data. The app database is
 - Sale times are entered and shown in Asia/Manila (`TIME_ZONE`). They are stored in UTC.
 - Report months are grouped in UTC, so a sale before 8:00 AM Manila time on the 1st counts in the previous month.
 - A sale cannot be dated in the future, and an inactive agent cannot record a new sale.
+- A car is Sold exactly when it has a sale: staff cannot set a car to Sold by hand, and a car with a sale cannot be changed to Available or Reserved.
 
 ## Layout
 

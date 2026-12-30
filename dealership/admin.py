@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.db import transaction
 
 from .models import Agent, Car, CarPhoto, Customer, Manager, Sale
 
@@ -39,6 +40,14 @@ class CarAdmin(admin.ModelAdmin):
     search_fields = ("vin", "make", "model")
     filter_horizontal = ("agents",)
     inlines = (CarPhotoInline,)
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        # Lock the car for the whole edit, as the car form does, so a sale recorded
+        # between validation and save can't be overwritten.
+        with transaction.atomic():
+            if object_id is not None and str(object_id).isdecimal():
+                Car.objects.select_for_update().filter(pk=object_id).first()
+            return super().changeform_view(request, object_id, form_url, extra_context)
 
 
 @admin.register(CarPhoto)
