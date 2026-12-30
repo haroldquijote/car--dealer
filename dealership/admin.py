@@ -1,5 +1,6 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.db import transaction
+from django.shortcuts import redirect
 
 from .models import Agent, Car, CarPhoto, Customer, Manager, Sale
 
@@ -65,30 +66,56 @@ class SaleAdmin(admin.ModelAdmin):
     list_select_related = ("car", "customer", "agent")
     date_hierarchy = "sold_at"
     cancellation_fields = ("cancelled_at", "cancelled_by", "cancel_reason")
+    # Remembered when a sale is recorded. Staff never edit these.
+    remembered_agent_fields = ("previous_agent", "previous_agent_recorded", "given_agent")
 
     def get_readonly_fields(self, request, obj=None):
-        # A sale can't move to another car once recorded. Cancellation is set only by
-        # cancel_sale, so its fields are read-only here.
+        # A sale can't move to another car once recorded. Cancellation and the remembered agent
+        # are set only by the service, so those fields are read-only here.
+        system_fields = (*self.cancellation_fields, *self.remembered_agent_fields)
         if obj is not None:
-            return ("car", *self.cancellation_fields)
-        return self.cancellation_fields
+            return ("car", *system_fields)
+        return system_fields
 
     def has_delete_permission(self, request, obj=None):
         # Sales are never deleted: they are cancelled instead, which keeps the history.
         return False
+
+    def has_change_permission(self, request, obj=None):
+        # A cancelled sale can be viewed but not changed, superusers included.
+        if obj is not None and obj.is_cancelled:
+            return False
+        return super().has_change_permission(request, obj)
 
     @admin.display(boolean=True, description="Cancelled")
     def is_cancelled(self, obj):
         return obj.is_cancelled
 
     def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
-        # Same lock order as cancel_sale: the car row, then the sale row, held until the save
-        # commits. A cancel that is running or commits first is then seen before this save, so
-        # a full save can't write back stale, empty cancellation fields.
+        # Lock order as in cancel_sale: the car row, then the sale row, held until the save
+        # commits. The form is validated under these locks, so a sale or cancel that committed
+        # first is seen. Cancellation is checked here, after the locks.
         with transaction.atomic():
-            if object_id is not None and str(object_id).isdecimal():
+            if object_id is not None and _is_pk(str(object_id)):
                 car_id = Sale.objects.filter(pk=object_id).values_list("car_id", flat=True).first()
                 if car_id is not None:
                     Car.objects.select_for_update().filter(pk=car_id).first()
-                    Sale.objects.select_for_update().filter(pk=object_id).first()
+                    locked = Sale.objects.select_for_update().filter(pk=object_id).first()
+                    if locked is not None and locked.is_cancelled and request.method == "POST":
+                        messages.error(
+                            request,
+                            "This sale was cancelled, so it cannot be changed. Nothing was saved.",
+                        )
+                        return redirect(request.path)
+            elif object_id is None and request.method == "POST":
+                # The car is locked before the form is validated, so a sale made meanwhile is seen.
+                posted_car = request.POST.get("car", "")
+                if _is_pk(posted_car):
+                    Car.objects.select_for_update().filter(pk=posted_car).first()
             return super().changeform_view(request, object_id, form_url, extra_context)
+
+
+def _is_pk(value):
+    # Digits only, and few enough to fit the database integer. Anything else is left for the
+    # form to reject, rather than failing in the database.
+    return value.isdecimal() and len(value) <= 18

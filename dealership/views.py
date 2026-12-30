@@ -142,18 +142,35 @@ def sale_create(request):
     if request.method == "POST":
         form = SaleForm(request.POST)
         if form.is_valid():
-            sale = create_sale(
-                car=form.cleaned_data["car"],
-                customer=form.cleaned_data["customer"],
-                agent=form.cleaned_data["agent"],
-                sale_price=form.cleaned_data["sale_price"],
-                sold_at=form.cleaned_data["sold_at"],
-            )
-            messages.success(request, "Sale recorded.")
-            return redirect("dealership:sale_detail", pk=sale.pk)
+            try:
+                sale = create_sale(
+                    car=form.cleaned_data["car"],
+                    customer=form.cleaned_data["customer"],
+                    agent=form.cleaned_data["agent"],
+                    sale_price=form.cleaned_data["sale_price"],
+                    sold_at=form.cleaned_data["sold_at"],
+                )
+            except ValidationError as failure:
+                # Checked again on the locked car, so a sale made since the form was validated
+                # is caught here. Shown on the form with the typed values kept.
+                _add_model_errors(form, failure)
+            else:
+                messages.success(request, "Sale recorded.")
+                return redirect("dealership:sale_detail", pk=sale.pk)
     else:
         form = SaleForm(initial=initial)
     return render(request, "dealership/sale_form.html", {"form": form})
+
+
+def _add_model_errors(form, failure):
+    """Show a ValidationError from the service on the matching form field, or at the top."""
+    if hasattr(failure, "error_dict"):
+        for field, errors in failure.error_dict.items():
+            target = field if field in form.fields else None
+            for error in errors:
+                form.add_error(target, error)
+    else:
+        form.add_error(None, failure)
 
 
 @login_required
@@ -191,10 +208,12 @@ def sale_cancel(request, pk):
                 return redirect("dealership:sale_detail", pk=sale.pk)
     else:
         form = CancelSaleForm()
+    # The same rule cancel_sale applies, previewed here on the customer as it is now.
+    outcome = None if sale.is_cancelled else sale.customer_agent_outcome(sale.customer)
     return render(
         request,
         "dealership/sale_cancel.html",
-        {"sale": sale, "form": form, "error": error},
+        {"sale": sale, "form": form, "error": error, "outcome": outcome},
     )
 
 

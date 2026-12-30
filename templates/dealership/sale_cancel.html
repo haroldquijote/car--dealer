@@ -20,6 +20,17 @@
     <div class="alert alert-danger" role="alert">{{ error }}</div>
   {% endif %}
   <p>The sale is kept in the history, marked Cancelled. The car becomes Available and can be sold again.</p>
+  <p>
+    {% if outcome.kind == "returns" %}
+      The customer's agent returns to <strong>{{ outcome.agent }}</strong>, the agent they had before this sale.
+    {% elif outcome.kind == "clears" %}
+      The customer will have no agent, as they had none before this sale.
+    {% else %}
+      The customer's agent stays with
+      {% if outcome.agent %}<strong>{{ outcome.agent }}</strong>{% else %}no one{% endif %},
+      because {{ outcome.reason }}.
+    {% endif %}
+  </p>
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}

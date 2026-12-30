@@ -211,19 +211,23 @@ dashboard, a car photo, and `/reports/`.
 - Roll back to a previous image: set `WEB_IMAGE=ghcr.io/<owner>/car-dealer:<sha>`
   in `.env`, run `docker compose up -d --no-build web`. (The next CI deploy
   passes the `latest` tag again, so also revert the bad commit.)
-  Rolling back the image does not undo migration `0002` (cancellations). An older image
-  does not know about cancellations and treats a cancelled sale as one that counts:
-  - Saving that car in the car form changes it from Available to Sold.
-  - The cancelled sale shows in the reports. Once its car has been resold,
-    `refresh_analytics` fails instead, and `/reports/` keeps the previous data.
-  - The car page of a resold car returns an error.
-  - Recording a sale works, except for a car with a cancelled sale: "Sale with this Car
-    already exists".
-- Undo migration `0002`: take a backup, then run `python manage.py migrate dealership 0001`
+  Rolling back the image does not undo migrations `0002` or `0003`. Two older images exist:
+  - The CD-20a image cancels sales and handles them correctly, but does not return the
+    customer's agent when a sale is cancelled. It runs on the `0003` schema.
+  - The image from before CD-20a cannot cancel sales, and treats a cancelled sale as one that
+    counts:
+    - Saving that car in the car form changes it from Available to Sold.
+    - The cancelled sale shows in the reports. Once its car has been resold,
+      `refresh_analytics` fails instead, and `/reports/` keeps the previous data.
+    - The car page of a resold car returns an error.
+    - Recording a sale works, except for a car with a cancelled sale: "Sale with this Car
+      already exists".
+- Undo migrations `0003` and `0002`: take a backup, then run `python manage.py migrate dealership 0001`
   on the new image, before changing `WEB_IMAGE` and while nobody is using the app. An older
-  image can't undo it: it prints "No migrations to apply". It is refused, and changes
-  nothing, once any sale has been cancelled. The new image applies `0002` again whenever it
-  starts.
+  image can't undo it: it prints "No migrations to apply". Both are refused, and change
+  nothing, once any sale has been cancelled (`0003` is refused first). Rolling back the image
+  does not need either undo: an older image runs on the `0003` schema. The new image applies
+  `0002` and `0003` again whenever it starts.
 - Restart everything: `docker compose restart`.
 
 ## Troubleshooting

@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
@@ -130,6 +132,19 @@ class SaleQuerySet(models.QuerySet):
         return self.filter(cancelled_at__isnull=True)
 
 
+@dataclass(frozen=True)
+class CustomerAgentOutcome:
+    """What cancelling a sale does to the customer's agent."""
+
+    RETURNS = "returns"  # The customer goes back to `agent`.
+    CLEARS = "clears"  # The customer has no agent (`agent` is None).
+    STAYS = "stays"  # The customer keeps their current agent, for `reason`.
+
+    kind: str
+    agent: "Agent | None"
+    reason: str = ""
+
+
 class Sale(models.Model):
     car = models.ForeignKey(Car, on_delete=models.PROTECT, related_name="sales")
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="sales")
@@ -146,6 +161,27 @@ class Sale(models.Model):
     )
     # db_default keeps inserts from code that predates this field working (rolled-back image).
     cancel_reason = models.TextField(blank=True, db_default="")
+    # The customer's agent from before this sale, read when it was recorded. The flag tells
+    # "no agent before" (flag set, field empty) from "not recorded" (flag not set).
+    # Staff never edit these.
+    previous_agent = models.ForeignKey(
+        Agent,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    previous_agent_recorded = models.BooleanField(default=False, db_default=False)
+    # The agent this sale gave the customer, set when it is recorded. Staff can correct `agent`
+    # later, but the cancel rule compares with this, so a correction can't change what a
+    # cancel does.
+    given_agent = models.ForeignKey(
+        Agent,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
 
     objects = SaleQuerySet.as_manager()
 
@@ -153,6 +189,18 @@ class Sale(models.Model):
         ordering = ["-sold_at"]
         constraints = [
             models.CheckConstraint(condition=Q(sale_price__gt=0), name="sale_price_positive"),
+            # Either nothing is remembered (not recorded), or the given agent is set (recorded).
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        previous_agent_recorded=False,
+                        previous_agent__isnull=True,
+                        given_agent__isnull=True,
+                    )
+                    | Q(previous_agent_recorded=True, given_agent__isnull=False)
+                ),
+                name="sale_previous_agent_only_if_recorded",
+            ),
             models.UniqueConstraint(
                 fields=["car"],
                 condition=Q(cancelled_at__isnull=True),
@@ -178,6 +226,46 @@ class Sale(models.Model):
     def is_cancelled(self):
         return self.cancelled_at is not None
 
+    def customer_agent_outcome(self, customer):
+        """What cancelling this sale does to `customer`'s agent. The one rule for it.
+
+        The cancel page previews this on the unlocked customer. cancel_sale calls it on the
+        customer row it has locked, so the decision uses current data.
+        """
+        current = customer.agent
+        if not self.previous_agent_recorded:
+            return CustomerAgentOutcome(
+                CustomerAgentOutcome.STAYS,
+                current,
+                "this sale was recorded before the earlier agent was remembered",
+            )
+        # Compared with the agent the sale gave, not `agent`, which staff can correct later.
+        if customer.agent_id != self.given_agent_id:
+            return CustomerAgentOutcome(
+                CustomerAgentOutcome.STAYS, current, "their agent was changed after this sale"
+            )
+        if self.previous_agent_id == self.given_agent_id:
+            return CustomerAgentOutcome(
+                CustomerAgentOutcome.STAYS, current, "they had the same agent before this sale"
+            )
+        # Recording order (id), not sold_at, which can be backdated. A later sale that was
+        # itself cancelled does not count.
+        later = Sale.objects.active().filter(customer_id=customer.pk, pk__gt=self.pk)
+        if later.exists():
+            return CustomerAgentOutcome(
+                CustomerAgentOutcome.STAYS,
+                current,
+                "they have another sale that still counts, recorded after this one",
+            )
+        if self.previous_agent_id is None:
+            return CustomerAgentOutcome(CustomerAgentOutcome.CLEARS, None)
+        previous = self.previous_agent
+        if not previous.is_active:
+            return CustomerAgentOutcome(
+                CustomerAgentOutcome.STAYS, current, "their earlier agent is no longer active"
+            )
+        return CustomerAgentOutcome(CustomerAgentOutcome.RETURNS, previous)
+
     def clean(self):
         errors = {}
         # Applies to new and edited sales alike.
@@ -202,12 +290,30 @@ class Sale(models.Model):
             is_new = self._state.adding
             car = self.car
             if is_new:
-                # Lock the car row before the sale row is inserted. The car edit takes the
-                # same lock first, so the two can't deadlock on PostgreSQL. The locked row is
-                # the one checked and written, not the caller's possibly stale copy.
+                # Lock order: the car row, then the customer row, then the sale insert. The insert
+                # takes a share lock on both rows, so the locks must come first. The car edit and
+                # cancel_sale use the same order. The locked rows are the ones checked and written,
+                # not the caller's possibly stale copies.
                 car = Car.objects.select_for_update().get(pk=self.car_id)
                 if car.status == Car.Status.SOLD and not self.is_cancelled:
                     raise ValidationError({"car": "This car is already marked as sold."})
+                customer = Customer.objects.select_for_update().get(pk=self.customer_id)
+                # Remember the customer's agent from before this sale, including "no agent".
+                self.previous_agent_id = customer.agent_id
+                self.previous_agent_recorded = True
+                self.given_agent_id = self.agent_id
+            elif self._customer_changed():
+                # The remembered agents belonged to the old customer, so they no longer apply.
+                self.previous_agent = None
+                self.previous_agent_recorded = False
+                self.given_agent = None
+                if kwargs.get("update_fields") is not None:
+                    kwargs["update_fields"] = {
+                        *kwargs["update_fields"],
+                        "previous_agent",
+                        "previous_agent_recorded",
+                        "given_agent",
+                    }
             super().save(*args, **kwargs)
             # Only a sale that counts makes the car Sold. A cancelled sale leaves the car alone,
             # even if the car has since been sold to someone else.
@@ -216,6 +322,12 @@ class Sale(models.Model):
                     car.status = Car.Status.SOLD
                     car.save(update_fields=["status"])
                 self.car.status = Car.Status.SOLD
-            if is_new and self.customer.agent_id != self.agent_id:
-                self.customer.agent = self.agent
-                self.customer.save(update_fields=["agent"])
+            if is_new:
+                self.customer = customer
+                if customer.agent_id != self.agent_id:
+                    customer.agent = self.agent
+                    customer.save(update_fields=["agent"])
+
+    def _customer_changed(self):
+        stored = Sale.objects.filter(pk=self.pk).values_list("customer_id", flat=True).first()
+        return stored is not None and stored != self.customer_id
