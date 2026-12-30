@@ -59,8 +59,36 @@ class CarPhotoAdmin(admin.ModelAdmin):
 
 @admin.register(Sale)
 class SaleAdmin(admin.ModelAdmin):
-    list_display = ("car", "customer", "agent", "sale_price", "sold_at")
+    list_display = ("car", "customer", "agent", "sale_price", "sold_at", "is_cancelled")
     list_filter = ("agent", "sold_at")
     search_fields = ("car__vin", "car__make", "car__model", "customer__name", "agent__name")
     list_select_related = ("car", "customer", "agent")
     date_hierarchy = "sold_at"
+    cancellation_fields = ("cancelled_at", "cancelled_by", "cancel_reason")
+
+    def get_readonly_fields(self, request, obj=None):
+        # A sale can't move to another car once recorded. Cancellation is set only by
+        # cancel_sale, so its fields are read-only here.
+        if obj is not None:
+            return ("car", *self.cancellation_fields)
+        return self.cancellation_fields
+
+    def has_delete_permission(self, request, obj=None):
+        # Sales are never deleted: they are cancelled instead, which keeps the history.
+        return False
+
+    @admin.display(boolean=True, description="Cancelled")
+    def is_cancelled(self, obj):
+        return obj.is_cancelled
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        # Same lock order as cancel_sale: the car row, then the sale row, held until the save
+        # commits. A cancel that is running or commits first is then seen before this save, so
+        # a full save can't write back stale, empty cancellation fields.
+        with transaction.atomic():
+            if object_id is not None and str(object_id).isdecimal():
+                car_id = Sale.objects.filter(pk=object_id).values_list("car_id", flat=True).first()
+                if car_id is not None:
+                    Car.objects.select_for_update().filter(pk=car_id).first()
+                    Sale.objects.select_for_update().filter(pk=object_id).first()
+            return super().changeform_view(request, object_id, form_url, extra_context)

@@ -1,13 +1,14 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.db.models import Count, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 
-from .forms import CarForm, CarPhotoFormSet, CustomerForm, SaleForm
+from .forms import CancelSaleForm, CarForm, CarPhotoFormSet, CustomerForm, SaleForm
 from .models import Car, Customer, Sale
-from .services import create_sale
+from .services import cancel_sale, create_sale, is_manager
 
 
 def healthz(request):
@@ -27,7 +28,7 @@ def dashboard(request):
     stock_value = (
         Car.objects.filter(status=Car.Status.AVAILABLE).aggregate(total=Sum("price"))["total"] or 0
     )
-    recent_sales = Sale.objects.select_related("car", "customer", "agent")[:5]
+    recent_sales = Sale.objects.active().select_related("car", "customer", "agent")[:5]
     return render(
         request,
         "dealership/home.html",
@@ -65,10 +66,8 @@ def car_list(request):
 def car_detail(request, pk):
     car = get_object_or_404(Car.objects.prefetch_related("photos", "agents"), pk=pk)
     photos = list(car.photos.all())
-    try:
-        sale = car.sale
-    except Sale.DoesNotExist:
-        sale = None
+    # Only the sale that counts. A cancelled sale is not shown on the car page.
+    sale = car.sales.active().select_related("customer", "agent").first()
     return render(
         request,
         "dealership/car_detail.html",
@@ -159,17 +158,51 @@ def sale_create(request):
 
 @login_required
 def sale_detail(request, pk):
-    sale = get_object_or_404(Sale.objects.select_related("car", "customer", "agent"), pk=pk)
+    sale = get_object_or_404(
+        Sale.objects.select_related("car", "customer", "agent", "cancelled_by"), pk=pk
+    )
     return render(
         request,
         "dealership/sale_detail.html",
-        {"sale": sale, "primary_photo": sale.car.photos.first()},
+        {
+            "sale": sale,
+            "primary_photo": sale.car.photos.first(),
+            "can_cancel": not sale.is_cancelled and is_manager(request.user),
+        },
+    )
+
+
+@login_required
+def sale_cancel(request, pk):
+    if not is_manager(request.user):
+        raise PermissionDenied
+    sale = get_object_or_404(Sale.objects.select_related("car", "customer", "agent"), pk=pk)
+    error = ""
+    if request.method == "POST":
+        form = CancelSaleForm(request.POST)
+        if form.is_valid():
+            try:
+                cancel_sale(sale=sale, user=request.user, reason=form.cleaned_data["reason"])
+            except ValidationError as failure:
+                error = " ".join(failure.messages)
+                sale.refresh_from_db()
+            else:
+                messages.success(request, "Sale cancelled. The car is Available again.")
+                return redirect("dealership:sale_detail", pk=sale.pk)
+    else:
+        form = CancelSaleForm()
+    return render(
+        request,
+        "dealership/sale_cancel.html",
+        {"sale": sale, "form": form, "error": error},
     )
 
 
 @login_required
 def customer_list(request):
-    customers = Customer.objects.select_related("agent").annotate(sale_count=Count("sales"))
+    customers = Customer.objects.select_related("agent").annotate(
+        sale_count=Count("sales", filter=Q(sales__in=Sale.objects.active()))
+    )
     return render(request, "dealership/customer_list.html", {"customers": customers})
 
 

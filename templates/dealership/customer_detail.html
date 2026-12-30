@@ -29,7 +29,7 @@
         <tbody>
         {% for sale in sales %}
           <tr>
-            <td>{{ sale.car }}</td>
+            <td>{{ sale.car }}{% if sale.is_cancelled %} <span class="badge bg-secondary">Cancelled</span>{% endif %}</td>
             <td>{{ sale.agent }}</td>
             <td>{{ sale.sale_price|floatformat:2 }}</td>
             <td>{{ sale.sold_at|date:"Y-m-d H:i" }}</td>
