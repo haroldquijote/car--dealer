@@ -1,4 +1,5 @@
 from django import forms
+from django.db import transaction
 from django.forms import inlineformset_factory
 
 from .models import Car, CarPhoto, Customer, Sale
@@ -25,7 +26,33 @@ class CarForm(forms.ModelForm):
         }
 
 
+class CarPhotoForm(forms.ModelForm):
+    def _get_validation_exclusions(self):
+        # One main photo per car is checked by the formset, which sees every photo.
+        # Checked one photo at a time, replacing the main photo is always rejected.
+        return super()._get_validation_exclusions() | {"is_primary"}
+
+
 class BaseCarPhotoFormSet(forms.BaseInlineFormSet):
+    def save(self, commit=True):
+        with transaction.atomic():
+            if commit:
+                self._release_main_photo()
+            return super().save(commit)
+
+    def _release_main_photo(self):
+        # The database allows one main photo per car at every step, so the old one
+        # must give up the flag before another photo is saved with it.
+        chosen = next(
+            (
+                form.instance.pk
+                for form in self.forms
+                if form.cleaned_data.get("is_primary") and not form.cleaned_data.get("DELETE")
+            ),
+            None,
+        )
+        self.instance.photos.filter(is_primary=True).exclude(pk=chosen).update(is_primary=False)
+
     def clean(self):
         super().clean()
         if any(self.errors):
@@ -43,6 +70,7 @@ class BaseCarPhotoFormSet(forms.BaseInlineFormSet):
 CarPhotoFormSet = inlineformset_factory(
     Car,
     CarPhoto,
+    form=CarPhotoForm,
     formset=BaseCarPhotoFormSet,
     fields=("image", "is_primary", "caption", "position"),
     extra=1,
