@@ -4,6 +4,7 @@ from dealership import formatting
 
 register = template.Library()
 register.filter("peso", formatting.peso)
+register.filter("km", formatting.km)
 
 
 @register.filter

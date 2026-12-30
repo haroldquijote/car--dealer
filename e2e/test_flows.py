@@ -15,10 +15,10 @@ USERNAME = os.environ.get("E2E_USERNAME", "e2e")
 PASSWORD = os.environ.get("E2E_PASSWORD", "e2e-only-password")
 
 
-def photo_file():
+def photo_file(name="front.jpg", color="red"):
     buffer = io.BytesIO()
-    Image.new("RGB", (80, 60), "red").save(buffer, format="JPEG")
-    return {"name": "front.jpg", "mimeType": "image/jpeg", "buffer": buffer.getvalue()}
+    Image.new("RGB", (80, 60), color).save(buffer, format="JPEG")
+    return {"name": name, "mimeType": "image/jpeg", "buffer": buffer.getvalue()}
 
 
 class BrowserFlowTests(unittest.TestCase):
@@ -81,6 +81,45 @@ class BrowserFlowTests(unittest.TestCase):
         expect(image).to_be_visible()
         width = image.evaluate("img => img.decode().then(() => img.naturalWidth)")
         self.assertEqual(width, 80)
+
+    def test_small_photo_shows_large_with_its_caption(self):
+        car_url, _ = self.add_car()
+        self.page.goto(f"{car_url}edit/")
+        self.page.set_input_files("#id_photos-1-image", photo_file("side.jpg", "blue"))
+        self.page.fill("#id_photos-1-caption", "Side view")
+        self.page.get_by_role("button", name="Save").click()
+        main = self.page.locator("#main-photo")
+        expect(main).to_have_attribute("src", re.compile("front"))
+        pick = self.page.get_by_role("button", name="Show photo 2")
+        pick.focus()
+        self.page.keyboard.press("Enter")
+        expect(main).to_have_attribute("src", re.compile("side"))
+        expect(pick).to_have_attribute("aria-pressed", "true")
+        expect(self.page.locator("#photo-caption")).to_have_text("Side view")
+        self.page.get_by_role("button", name="Show photo 1").click()
+        expect(main).to_have_attribute("src", re.compile("front"))
+        expect(self.page.locator("#photo-caption")).to_have_text("")
+
+    def test_back_returns_to_the_filtered_car_list(self):
+        self.page.goto("/cars/?q=toyota&status=sold")
+        self.page.locator(".car-card a").first.focus()
+        self.page.keyboard.press("Enter")
+        self.page.get_by_role("link", name="Back", exact=True).click()
+        expect(self.page).to_have_url(re.compile(r"/cars/\?q=toyota&status=sold$"))
+        # Opened directly, there is no list to return to, so Back shows all cars.
+        car_url = self.page.locator(".car-card a").first.get_attribute("href")
+        self.page.goto(car_url)
+        self.page.get_by_role("link", name="Back", exact=True).click()
+        expect(self.page).to_have_url(re.compile(r"/cars/$"))
+
+    def test_car_cards_per_row(self):
+        for width, expected in ((1280, 3), (768, 2), (390, 1)):
+            self.page.set_viewport_size({"width": width, "height": 800})
+            self.page.goto("/cars/")
+            columns = self.page.locator(".car-grid").evaluate(
+                "grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length"
+            )
+            self.assertEqual(columns, expected, width)
 
     def test_record_sale_marks_car_sold(self):
         customer = self.add_customer()
