@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from dealership.formatting import when as format_when
 from dealership.models import Agent, Car, Customer, Manager, Sale
 from dealership.services import create_sale
 
@@ -53,7 +54,7 @@ class SaleChecksViewTests(TestCase):
         sale = Sale.objects.get()
         self.assertRedirects(response, reverse("dealership:sale_detail", args=[sale.pk]))
         detail = self.client.get(reverse("dealership:sale_detail", args=[sale.pk]))
-        self.assertContains(detail, local_now.strftime("%Y-%m-%d %H:%M"))
+        self.assertContains(detail, format_when(local_now))
 
     def test_typed_afternoon_time_is_stored_and_shown_as_manila_time(self):
         response = self.client.post(reverse("dealership:sale_create"), self.sale_data())
@@ -61,7 +62,7 @@ class SaleChecksViewTests(TestCase):
         self.assertRedirects(response, reverse("dealership:sale_detail", args=[sale.pk]))
         self.assertEqual(sale.sold_at, datetime(2026, 1, 15, 6, 0, tzinfo=UTC))
         detail = self.client.get(reverse("dealership:sale_detail", args=[sale.pk]))
-        self.assertContains(detail, "2026-01-15 14:00")
+        self.assertContains(detail, "Jan 15, 2026, 2:00 PM")
 
     def test_sale_dated_tomorrow_is_rejected_and_car_stays_available(self):
         tomorrow = timezone.localtime(timezone.now() + timedelta(days=1))

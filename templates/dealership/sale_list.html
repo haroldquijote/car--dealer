@@ -21,7 +21,7 @@
         <td><a href="{% url 'dealership:customer_detail' pk=sale.customer.pk %}">{{ sale.customer }}</a></td>
         <td>{{ sale.agent }}</td>
         <td class="price">{{ sale.sale_price|peso }}</td>
-        <td>{{ sale.sold_at|date:"Y-m-d H:i" }}</td>
+        <td>{{ sale.sold_at|when }}</td>
         <td><a href="{% url 'dealership:sale_detail' pk=sale.pk %}">View</a></td>
       </tr>
     {% endfor %}

@@ -4,14 +4,41 @@ from io import StringIO
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from analytics.etl import refresh_warehouse
-from dealership.models import Agent, Car, Customer, Manager
+from analytics.queries import BRAND_COLORS, OTHER_COLOR, brand_shares
+from dealership.models import Agent, Car, Customer, Manager, Sale
 from dealership.services import create_sale
 
 from .test_etl import WarehouseDirMixin
+
+
+class BrandSharesTests(SimpleTestCase):
+    def test_share_of_total_value(self):
+        rows = brand_shares([("Toyota", 600000.0), ("Honda", 300000.0), ("Kia", 50000.0)])
+        self.assertEqual([row["share"] for row in rows], ["63.2%", "31.6%", "5.3%"])
+        self.assertEqual([row["color"] for row in rows], BRAND_COLORS[:3])
+
+    def test_seven_brands_are_all_shown(self):
+        rows = brand_shares([(f"Brand {n}", 100.0) for n in range(7)])
+        self.assertEqual([row["brand"] for row in rows], [f"Brand {n}" for n in range(7)])
+        self.assertEqual([row["color"] for row in rows], BRAND_COLORS)
+
+    def test_eighth_brand_groups_the_smallest_as_other(self):
+        brands = [(f"Brand {n}", float(value)) for n, value in enumerate(range(80, 0, -10))]
+        rows = brand_shares(brands)
+        self.assertEqual(
+            [row["brand"] for row in rows], [f"Brand {n}" for n in range(6)] + ["Other"]
+        )
+        self.assertEqual(
+            rows[-1], {"brand": "Other", "revenue": 30.0, "color": OTHER_COLOR, "share": "8.3%"}
+        )
+        self.assertEqual(sum(row["revenue"] for row in rows), 360.0)
+
+    def test_no_brands(self):
+        self.assertEqual(brand_shares([]), [])
 
 
 class ReportViewTests(WarehouseDirMixin, TestCase):
@@ -76,14 +103,22 @@ class ReportViewTests(WarehouseDirMixin, TestCase):
                 "available_value": "₱800,000.00",
             },
         )
-        self.assertTrue(response.context["last_refreshed"])
+        self.assertRegex(
+            response.context["last_refreshed"],
+            r"^\w{3} \d{1,2}, \d{4}, \d{1,2}:\d\d [AP]M$",
+        )
         self.assertContains(response, "Total sales")
         self.assertContains(response, "₱1,200,000.00")
         self.assertContains(response, "Juan Dela Cruz")
         self.assertContains(response, "Ana Reyes")
         self.assertContains(response, 'id="chart-data"')
         self.assertContains(response, "monthly-chart")
+        self.assertContains(response, "units-chart")
         self.assertContains(response, "brand-chart")
+        self.assertContains(response, "Share of sales value")
+        self.assertContains(response, "<strong>₱1,200,000.00</strong><span>Total sales</span>")
+        self.assertContains(response, '<span class="share">100.0%</span>')
+        self.assertNotContains(response, "No sales yet")
         self.assertContains(response, "inventory-chart")
 
         rows = {row["agent_name"]: row for row in response.context["agent_rows"]}
@@ -95,9 +130,24 @@ class ReportViewTests(WarehouseDirMixin, TestCase):
         self.assertEqual(chart_data["monthly"]["labels"], ["2026-03"])
         self.assertEqual(chart_data["monthly"]["revenue"], [1200000.0])
         self.assertEqual(chart_data["monthly"]["units"], [1])
-        self.assertEqual(chart_data["by_make"]["labels"], ["Toyota"])
+        self.assertEqual(
+            chart_data["by_make"],
+            {"labels": ["Toyota"], "revenue": [1200000.0], "colors": [BRAND_COLORS[0]]},
+        )
         self.assertEqual(chart_data["inventory"]["labels"], ["Available", "Reserved", "Sold"])
         self.assertEqual(chart_data["inventory"]["units"], [1, 0, 1])
+
+    def test_reports_without_sales(self):
+        Sale.objects.all().delete()
+        Car.objects.filter(make="Toyota").update(status=Car.Status.AVAILABLE)
+        refresh_warehouse()
+        self.client.force_login(self.user)
+        response = self.client.get(self.url)
+        self.assertContains(response, "No sales yet.", count=3)
+        self.assertEqual(response.context["kpis"]["total_revenue"], "₱0.00")
+        for chart in ("monthly-chart", "units-chart", "brand-chart"):
+            self.assertNotContains(response, f'<canvas id="{chart}"')
+        self.assertContains(response, '<canvas id="inventory-chart"')
 
     def test_refresh_command_then_reports_show_data(self):
         call_command("refresh_analytics", stdout=StringIO())

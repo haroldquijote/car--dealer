@@ -1,6 +1,7 @@
 """Browser checks against a running app. Run them with `python scripts/e2e.py`."""
 
 import io
+import json
 import os
 import random
 import re
@@ -150,6 +151,77 @@ class BrowserFlowTests(unittest.TestCase):
             )
             self.assertRegex(label, r"₱[\d,]+\.\d{2}$")
 
+    def test_monthly_charts_name_their_months(self):
+        self.page.goto("/reports/")
+        self.page.wait_for_function("window.Chart && Chart.getChart('inventory-chart')")
+        for chart, value in (("monthly-chart", r"₱[\d,]+\.\d{2}"), ("units-chart", r"\d+")):
+            title = self.page.evaluate(
+                """id => {
+                    const chart = Chart.getChart(id);
+                    const first = { datasetIndex: 0, index: 0 };
+                    chart.tooltip.setActiveElements([first], { x: 0, y: 0 });
+                    chart.update();
+                    return chart.tooltip.title[0];
+                }""",
+                chart,
+            )
+            self.assertRegex(title, r"^[A-Z][a-z]+ \d{4}$")
+            # Screen readers get the same figures as text.
+            expect(self.page.locator(f"#{chart}")).to_have_attribute(
+                "aria-label", re.compile(rf"by month: [A-Z][a-z]+ \d{{4}} {value}")
+            )
+
+    def test_month_axis_always_shows_each_year(self):
+        months = [f"{year}-{month:02d}" for year in (2025, 2026) for month in range(1, 13)][1:]
+        monthly = {"labels": months, "revenue": [1000000] * 23, "units": [1] * 23}
+
+        def use_two_years(route):
+            response = route.fetch()
+            start = '<script id="chart-data" type="application/json">'
+            before, rest = response.text().split(start)
+            data, after = rest.split("</script>", 1)
+            data = json.dumps({**json.loads(data), "monthly": monthly})
+            route.fulfill(response=response, body=f"{before}{start}{data}</script>{after}")
+
+        self.page.route("**/reports/", use_two_years)
+        for width in (1280, 390, 320):
+            self.page.set_viewport_size({"width": width, "height": 800})
+            self.page.goto("/reports/")
+            self.page.wait_for_function("window.Chart && Chart.getChart('units-chart')")
+            for chart in ("monthly-chart", "units-chart"):
+                labels, rotation = self.page.evaluate(
+                    """id => {
+                        const axis = Chart.getChart(id).scales.x;
+                        return [axis.ticks.map(tick => tick.label), axis.labelRotation];
+                    }""",
+                    chart,
+                )
+                years = [label[1] for label in labels if isinstance(label, list)]
+                self.assertEqual(years, ["2025", "2026"], (width, chart, labels))
+                self.assertEqual(rotation, 0, (width, chart))
+
+    def test_ring_popup_is_above_the_total(self):
+        self.page.goto("/reports/")
+        self.page.wait_for_function("window.Chart && Chart.getChart('brand-chart')")
+        on_top = self.page.locator(".ring-total strong").evaluate(
+            """total => {
+                total.scrollIntoView({ block: "center" });
+                const box = total.getBoundingClientRect();
+                return document.elementFromPoint(
+                    box.x + box.width / 2, box.y + box.height / 2
+                ).id;
+            }"""
+        )
+        self.assertEqual(on_top, "brand-chart")
+
+    def test_brand_list_matches_the_ring(self):
+        self.page.goto("/reports/")
+        self.page.wait_for_function("window.Chart && Chart.getChart('brand-chart')")
+        labels = self.page.evaluate("Chart.getChart('brand-chart').data.labels")
+        expect(self.page.locator(".share-list .brand-name")).to_have_text(labels)
+        total = self.page.locator(".kpi", has_text="Total sales").locator("dd").inner_text()
+        expect(self.page.locator(".ring-total strong")).to_have_text(total)
+
     def test_reports_page_shows_data(self):
         self.page.goto("/reports/")
         expect(self.page.get_by_text("Cars sold")).to_be_visible()
@@ -167,7 +239,7 @@ class BrowserFlowTests(unittest.TestCase):
 
     def test_phone_menu_and_page_width(self):
         car_url, _ = self.add_car()
-        for width in (390, 320):
+        for width in (390, 375, 320):
             self.page.set_viewport_size({"width": width, "height": 800})
             for path in (
                 "/",

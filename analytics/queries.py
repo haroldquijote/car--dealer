@@ -1,13 +1,42 @@
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
 from django.conf import settings
 
-from dealership.formatting import peso
+from dealership.formatting import peso, when
+
+# Neighbours in the ring stay easy to tell apart, also with red-green colour blindness.
+# Red, green and amber are left out: the site uses them for errors and car status.
+BRAND_COLORS = ["#1D4ED8", "#EA580C", "#5BB8F0", "#A21CAF", "#F08CB5", "#8B3A12", "#0D9488"]
+OTHER_COLOR = "#CBD5E1"
 
 
 def warehouse_path():
     return Path(settings.ANALYTICS_DB_PATH)
+
+
+def brand_shares(brands):
+    """Each brand's share of total sales value, for the ring chart and its list.
+
+    `brands` is (name, revenue) pairs, largest first. When there are more brands than colours,
+    the smallest ones become one "Other" row.
+    """
+    rows = [
+        {"brand": name, "revenue": revenue, "color": color}
+        for (name, revenue), color in zip(brands, BRAND_COLORS, strict=False)
+    ]
+    if len(brands) > len(BRAND_COLORS):
+        rest = brands[len(BRAND_COLORS) - 1 :]
+        rows[-1] = {
+            "brand": "Other",
+            "revenue": sum(revenue for _, revenue in rest),
+            "color": OTHER_COLOR,
+        }
+    total = sum(row["revenue"] for row in rows)
+    for row in rows:
+        row["share"] = f"{row['revenue'] / total * 100:.1f}%"
+    return rows
 
 
 def load_report_data():
@@ -55,6 +84,10 @@ def load_report_data():
         "available_value": peso(float(available["total_value"])),
     }
 
+    shares = brand_shares(
+        [(row["make"], float(row["revenue"])) for row in by_make.to_dict("records")]
+    )
+
     chart_data = {
         "monthly": {
             "labels": monthly["sold_month"].tolist(),
@@ -62,8 +95,9 @@ def load_report_data():
             "units": [int(value) for value in monthly["units_sold"].tolist()],
         },
         "by_make": {
-            "labels": by_make["make"].tolist(),
-            "revenue": [float(value) for value in by_make["revenue"].tolist()],
+            "labels": [row["brand"] for row in shares],
+            "revenue": [row["revenue"] for row in shares],
+            "colors": [row["color"] for row in shares],
         },
         "inventory": {
             "labels": inventory["status_label"].tolist(),
@@ -86,11 +120,16 @@ def load_report_data():
         for row in agents.to_dict("records")
     ]
 
-    last_refreshed = runs.iloc[0]["refreshed_at"] if not runs.empty else ""
+    last_refreshed = ""
+    if not runs.empty:
+        # Stored as UTC text.
+        last_refreshed = when(datetime.fromisoformat(runs.iloc[0]["refreshed_at"]))
 
     return {
         "kpis": kpis,
         "last_refreshed": last_refreshed,
+        "has_sales": units_sold > 0,
+        "brand_shares": shares,
         "chart_data": chart_data,
         "agent_rows": agent_rows,
     }

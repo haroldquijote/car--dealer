@@ -49,7 +49,7 @@
     </div>
     {% if sale %}
       <div class="alert alert-secondary">
-        Sold to {{ sale.customer.name }} by {{ sale.agent.name }} on {{ sale.sold_at|date:"Y-m-d H:i" }} for {{ sale.sale_price|peso }}.
+        Sold to {{ sale.customer.name }} by {{ sale.agent.name }} on {{ sale.sold_at|when }} for {{ sale.sale_price|peso }}.
         <a href="{% url 'dealership:sale_detail' pk=sale.pk %}">View sale</a>
       </div>
     {% endif %}

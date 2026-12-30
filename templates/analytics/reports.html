@@ -13,127 +13,98 @@
     Reports are not ready yet. Run <code>python manage.py refresh_analytics</code> to build them.
   </div>
 {% else %}
-<div class="row row-cols-1 row-cols-md-3 g-3 mb-4">
-  <div class="col">
-    <div class="card h-100 text-center">
-      <div class="card-body p-3">
-        <div class="text-muted text-uppercase small">Total sales</div>
-        <div class="fs-5 fw-bold">{{ kpis.total_revenue }}</div>
-      </div>
-    </div>
-  </div>
-  <div class="col">
-    <div class="card h-100 text-center">
-      <div class="card-body p-3">
-        <div class="text-muted text-uppercase small">Cars sold</div>
-        <div class="fs-5 fw-bold">{{ kpis.units_sold }}</div>
-      </div>
-    </div>
-  </div>
-  <div class="col">
-    <div class="card h-100 text-center">
-      <div class="card-body p-3">
-        <div class="text-muted text-uppercase small">Average price</div>
-        <div class="fs-5 fw-bold">{{ kpis.avg_sale_price }}</div>
-      </div>
-    </div>
-  </div>
-  <div class="col">
-    <div class="card h-100 text-center">
-      <div class="card-body p-3">
-        <div class="text-muted text-uppercase small">Average discount</div>
-        <div class="fs-5 fw-bold">{{ kpis.avg_discount_pct }}</div>
-      </div>
-    </div>
-  </div>
-  <div class="col">
-    <div class="card h-100 text-center">
-      <div class="card-body p-3">
-        <div class="text-muted text-uppercase small">Available cars</div>
-        <div class="fs-5 fw-bold">{{ kpis.available_units }}</div>
-      </div>
-    </div>
-  </div>
-  <div class="col">
-    <div class="card h-100 text-center">
-      <div class="card-body p-3">
-        <div class="text-muted text-uppercase small">Available stock value</div>
-        <div class="fs-5 fw-bold">{{ kpis.available_value }}</div>
-      </div>
-    </div>
-  </div>
-</div>
+<dl class="kpi-grid">
+  <div class="card kpi"><dt>Total sales</dt><dd>{{ kpis.total_revenue }}</dd></div>
+  <div class="card kpi"><dt>Cars sold</dt><dd>{{ kpis.units_sold }}</dd></div>
+  <div class="card kpi"><dt>Average price</dt><dd>{{ kpis.avg_sale_price }}</dd></div>
+  <div class="card kpi"><dt>Average discount</dt><dd>{{ kpis.avg_discount_pct }}</dd></div>
+  <div class="card kpi"><dt>Available cars</dt><dd>{{ kpis.available_units }}</dd></div>
+  <div class="card kpi"><dt>Available stock value</dt><dd>{{ kpis.available_value }}</dd></div>
+</dl>
 
 <div class="row g-4 mb-4">
-  <div class="col-lg-8">
-    <div class="card h-100">
-      <div class="card-body">
-        <h2 class="h6">Monthly sales</h2>
-        <div class="chart-box">
-          <canvas id="monthly-chart"></canvas>
-        </div>
-      </div>
-    </div>
+  <div class="col-lg-7">
+    <section class="card card-body panel h-100">
+      <h2 class="mb-3">Monthly sales</h2>
+      {% if has_sales %}
+        <div class="chart-box"><canvas id="monthly-chart" role="img"></canvas></div>
+      {% else %}
+        <p class="panel-note">No sales yet.</p>
+      {% endif %}
+    </section>
   </div>
-  <div class="col-lg-4">
-    <div class="card h-100">
-      <div class="card-body">
-        <h2 class="h6">Sales by brand</h2>
-        <div class="chart-box">
-          <canvas id="brand-chart"></canvas>
+  <div class="col-lg-5">
+    <section class="card card-body panel h-100">
+      <h2>Sales by brand</h2>
+      {% if has_sales %}
+        <p class="panel-note">Share of sales value</p>
+        <div class="brand-box">
+          <div class="brand-split">
+            <div class="ring">
+              <canvas id="brand-chart" role="img"></canvas>
+              <div class="ring-total"><strong>{{ kpis.total_revenue }}</strong><span>Total sales</span></div>
+            </div>
+            <ul class="share-list">
+              {% for row in brand_shares %}
+                <li><span class="dot" style="background: {{ row.color }}"></span><span class="brand-name">{{ row.brand }}</span><span class="share">{{ row.share }}</span></li>
+              {% endfor %}
+            </ul>
+          </div>
         </div>
-      </div>
-    </div>
+      {% else %}
+        <p class="panel-note mt-3">No sales yet.</p>
+      {% endif %}
+    </section>
+  </div>
+  <div class="col-lg-7">
+    <section class="card card-body panel h-100">
+      <h2 class="mb-3">Units sold</h2>
+      {% if has_sales %}
+        <div class="chart-box chart-box-short"><canvas id="units-chart" role="img"></canvas></div>
+      {% else %}
+        <p class="panel-note">No sales yet.</p>
+      {% endif %}
+    </section>
+  </div>
+  <div class="col-lg-5">
+    <section class="card card-body panel h-100">
+      <h2 class="mb-3">Inventory by status</h2>
+      <div class="chart-box chart-box-short"><canvas id="inventory-chart" role="img"></canvas></div>
+    </section>
   </div>
 </div>
 
-<div class="row g-4">
-  <div class="col-lg-5">
-    <div class="card h-100">
-      <div class="card-body">
-        <h2 class="h6">Inventory by status</h2>
-        <div class="chart-box">
-          <canvas id="inventory-chart"></canvas>
-        </div>
-      </div>
-    </div>
+<section class="card card-body panel">
+  <h2 class="mb-2">Agent leaderboard</h2>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Agent</th>
+          <th>Manager</th>
+          <th class="text-end">Customers</th>
+          <th class="text-end">Sales</th>
+          <th class="text-end">Revenue</th>
+          <th class="text-end">Avg price</th>
+          <th class="text-end">Avg discount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in agent_rows %}
+          <tr>
+            <td>{{ row.agent_name }}{% if not row.is_active %} <span class="status">Inactive</span>{% endif %}</td>
+            <td>{{ row.manager_name }}</td>
+            <td class="text-end">{{ row.customer_count }}</td>
+            <td class="text-end">{{ row.sales_count }}</td>
+            <td class="text-end">{{ row.revenue }}</td>
+            <td class="text-end">{{ row.avg_sale_price }}</td>
+            <td class="text-end">{{ row.avg_discount_pct }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
-  <div class="col-lg-7">
-    <div class="card h-100">
-      <div class="card-body">
-        <h2 class="h6">Agent leaderboard</h2>
-        <div class="table-responsive">
-          <table class="table table-sm align-middle mb-0">
-            <thead>
-              <tr>
-                <th>Agent</th>
-                <th>Manager</th>
-                <th class="text-end">Customers</th>
-                <th class="text-end">Sales</th>
-                <th class="text-end">Revenue</th>
-                <th class="text-end">Avg price</th>
-                <th class="text-end">Avg discount</th>
-              </tr>
-            </thead>
-            <tbody>
-            {% for row in agent_rows %}
-              <tr>
-                <td>{{ row.agent_name }}{% if not row.is_active %} <span class="status">Inactive</span>{% endif %}</td>
-                <td>{{ row.manager_name }}</td>
-                <td class="text-end">{{ row.customer_count }}</td>
-                <td class="text-end">{{ row.sales_count }}</td>
-                <td class="text-end">{{ row.revenue }}</td>
-                <td class="text-end">{{ row.avg_sale_price }}</td>
-                <td class="text-end">{{ row.avg_discount_pct }}</td>
-              </tr>
-            {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
+</section>
 
 {{ chart_data|json_script:"chart-data" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
@@ -141,81 +112,100 @@
   // Wait for the page font, so the charts are not drawn in the fallback font.
   document.fonts.ready.then(() => {
     const data = JSON.parse(document.getElementById("chart-data").textContent);
-    const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
     const pesoFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const shortFormat = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
     const peso = (value) => `₱${pesoFormat.format(value)}`;
-    const style = getComputedStyle(document.body);
-    Chart.defaults.font.family = style.fontFamily;
-    Chart.defaults.color = style.color;
+    const monthName = (month, options) =>
+      new Date(`${month}-01T00:00:00`).toLocaleDateString("en-US", options);
+    const fullMonth = (month) => monthName(month, { month: "long", year: "numeric" });
 
-    new Chart(document.getElementById("monthly-chart"), {
-      data: {
-        labels: data.monthly.labels,
-        datasets: [
-          {
-            type: "bar",
-            label: "Revenue",
-            data: data.monthly.revenue,
-            backgroundColor: "#1d4ed8",
-            order: 1, // Drawn first, so the line stays visible.
-            yAxisID: "y",
-          },
-          {
-            type: "line",
-            label: "Units sold",
-            data: data.monthly.units,
-            borderColor: "#172033",
-            backgroundColor: "#172033",
-            tension: 0.25,
-            yAxisID: "y1",
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          y: { beginAtZero: true, ticks: { callback: (value) => `₱${numberFormat.format(value)}` } },
-          y1: {
-            beginAtZero: true,
-            position: "right",
-            grid: { drawOnChartArea: false },
-            ticks: { precision: 0 },
-          },
+    const slate = "#64748b";
+    const dashedGrid = { grid: { color: "#e2e8f0" }, border: { display: false, dash: [4, 4] } };
+    const noGrid = { grid: { display: false }, border: { color: "#cbd5e1" } };
+    Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+    Chart.defaults.font.size = 13;
+    Chart.defaults.color = slate;
+    Chart.defaults.maintainAspectRatio = false;
+    Chart.defaults.plugins.legend.display = false;
+    Chart.defaults.plugins.tooltip.backgroundColor = "#172033";
+
+    // A canvas has no text of its own, so give screen readers the figures.
+    const draw = (id, title, names, values, config) => {
+      const canvas = document.getElementById(id);
+      const figures = names.map((name, index) => `${name} ${values[index]}`).join(", ");
+      canvas.setAttribute("aria-label", `${title}: ${figures}`);
+      new Chart(canvas, config);
+    };
+
+    const months = data.monthly.labels;
+    // The year goes under the first month and wherever it changes. Narrow charts skip months, so
+    // this runs after the skipping, on the months that are left.
+    const addYears = (axis) => {
+      let shown = "";
+      for (const tick of axis.ticks) {
+        const year = months[tick.value].slice(0, 4);
+        const short = monthName(months[tick.value], { month: "short" });
+        tick.label = year === shown ? short : [short, year];
+        shown = year;
+      }
+    };
+    const drawMonths = (id, label, values, color, format, ticks) =>
+      draw(id, `${label} by month`, months.map(fullMonth), values.map(format), {
+        type: "bar",
+        data: {
+          labels: months.map((month) => monthName(month, { month: "short" })),
+          datasets: [
+            { label, data: values, backgroundColor: color, borderRadius: 4, borderSkipped: "bottom", maxBarThickness: 40 },
+          ],
         },
-        plugins: {
-          tooltip: {
-            callbacks: {
-              label: (context) =>
-                `${context.dataset.label}: ${
-                  context.dataset.yAxisID === "y" ? peso(context.parsed.y) : context.parsed.y
-                }`,
+        options: {
+          interaction: { mode: "index", intersect: false },
+          scales: {
+            x: { ...noGrid, ticks: { maxRotation: 0 }, beforeFit: addYears },
+            y: {
+              ...dashedGrid,
+              beginAtZero: true,
+              ticks,
+              // The same width in both charts, so their months line up.
+              afterFit: (axis) => { axis.width = 58; },
+            },
+          },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                title: (items) => fullMonth(months[items[0].dataIndex]),
+                label: (context) => `${label}: ${format(context.parsed.y)}`,
+              },
             },
           },
         },
-      },
-    });
+      });
 
-    new Chart(document.getElementById("brand-chart"), {
-      type: "doughnut",
-      data: {
-        labels: data.by_make.labels,
-        datasets: [{ data: data.by_make.revenue }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          tooltip: {
-            callbacks: {
-              label: (context) => `${context.label}: ${peso(context.parsed)}`,
-            },
-          },
+    if (months.length) {
+      drawMonths("monthly-chart", "Revenue", data.monthly.revenue, "#1d4ed8", peso, {
+        maxTicksLimit: 6,
+        callback: (value) => `₱${shortFormat.format(value)}`,
+      });
+      drawMonths("units-chart", "Units sold", data.monthly.units, slate, String, {
+        maxTicksLimit: 5,
+        precision: 0,
+      });
+      draw("brand-chart", "Sales by brand", data.by_make.labels, data.by_make.revenue.map(peso), {
+        type: "doughnut",
+        data: {
+          labels: data.by_make.labels,
+          datasets: [
+            { data: data.by_make.revenue, backgroundColor: data.by_make.colors, borderColor: "#fff", borderWidth: 2 },
+          ],
         },
-      },
-    });
+        options: {
+          cutout: "68%",
+          plugins: { tooltip: { callbacks: { label: (context) => peso(context.parsed) } } },
+        },
+      });
+    }
 
-    new Chart(document.getElementById("inventory-chart"), {
+    draw("inventory-chart", "Cars by status", data.inventory.labels, data.inventory.units, {
       type: "bar",
       data: {
         labels: data.inventory.labels,
@@ -223,20 +213,15 @@
           {
             label: "Units",
             data: data.inventory.units,
-            backgroundColor: [
-              "rgba(25, 135, 84, 0.7)",
-              "rgba(255, 193, 7, 0.7)",
-              "rgba(108, 117, 125, 0.7)",
-            ],
+            backgroundColor: ["#198754", "#ffc107", "#6c757d"],
+            borderRadius: 4,
+            maxBarThickness: 32,
           },
         ],
       },
       options: {
-        responsive: true,
-        maintainAspectRatio: false,
         indexAxis: "y",
-        scales: { x: { beginAtZero: true, ticks: { precision: 0 } } },
-        plugins: { legend: { display: false } },
+        scales: { x: { ...dashedGrid, beginAtZero: true, ticks: { precision: 0 } }, y: noGrid },
       },
     });
   });

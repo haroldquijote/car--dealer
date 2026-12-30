@@ -30,7 +30,7 @@
           </form>
         </div>
       </div>
-    {% else %}
+    {% elif page != "login" %}
       <a class="btn btn-outline-primary" href="{% url 'login' %}">Log in</a>
     {% endif %}
   </div>
