@@ -57,8 +57,8 @@ flowchart LR
     GATE -->|no| KEEP[keep the last good file]
 ```
 
-- **Data tests:** unique sales, one sale per car, valid references, positive prices, and
-  report totals that match the app database.
+- **Data tests:** unique sales, one sale per car, valid references, positive prices,
+  no missing months, and report totals that match the app database.
 - **Safe publishing:** the new file replaces the old one only if every step passes.
 - **Run history:** every run, failed or not, is listed in the admin under *Pipeline runs*.
 - **Privacy:** customer email, phone, address and notes are never copied.
@@ -84,7 +84,8 @@ is published, and `/reports/` still shows the previous data. The app database is
 ## Sales rules and time zone
 
 - Sale times are entered and shown in Asia/Manila (`TIME_ZONE`). They are stored in UTC.
-- Report months are grouped in UTC, so a sale before 8:00 AM Manila time on the 1st counts in the previous month.
+- Reports use Manila time too: a sale counts in the month it was made in Manila, and "Last refreshed" is Manila time.
+- The monthly charts show every month from the first sale to the month of the last refresh, with zero where nothing sold.
 - A sale cannot be dated in the future, and an inactive agent cannot record a new sale.
 - A car is Sold exactly when it has a sale that counts (one not cancelled): staff cannot set a car to Sold by hand, and a car with a sale cannot be changed to Available or Reserved.
 - **Cancelling:** a manager opens a sale and clicks *Cancel sale*, gives a reason, and confirms. The sale stays in the history, marked Cancelled with who, when and why. The car becomes Available and can be sold again. A cancelled sale leaves the reports, including the month it was made in. Nobody can delete a sale, including in the admin.

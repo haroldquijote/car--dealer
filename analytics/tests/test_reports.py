@@ -12,7 +12,7 @@ from analytics.queries import BRAND_COLORS, OTHER_COLOR, brand_shares
 from dealership.models import Agent, Car, Customer, Manager, Sale
 from dealership.services import create_sale
 
-from .test_etl import WarehouseDirMixin
+from .test_etl import WarehouseDirMixin, refresh_at
 
 
 class BrandSharesTests(SimpleTestCase):
@@ -87,7 +87,8 @@ class ReportViewTests(WarehouseDirMixin, TestCase):
         self.assertContains(response, "refresh_analytics")
 
     def test_reports_renders_kpis_charts_and_agents(self):
-        refresh_warehouse()
+        # 1:30 AM on Apr 2 in Manila, a day ahead of UTC.
+        refresh_at(2026, 4, 1, 17, 30)
         self.client.force_login(self.user)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
@@ -103,10 +104,7 @@ class ReportViewTests(WarehouseDirMixin, TestCase):
                 "available_value": "₱800,000.00",
             },
         )
-        self.assertRegex(
-            response.context["last_refreshed"],
-            r"^\w{3} \d{1,2}, \d{4}, \d{1,2}:\d\d [AP]M$",
-        )
+        self.assertContains(response, "Last refreshed: Apr 2, 2026, 1:30 AM</span>")
         self.assertContains(response, "Total sales")
         self.assertContains(response, "₱1,200,000.00")
         self.assertContains(response, "Juan Dela Cruz")
@@ -127,9 +125,9 @@ class ReportViewTests(WarehouseDirMixin, TestCase):
         self.assertEqual(rows["Ana Reyes"]["revenue"], "₱0.00")
 
         chart_data = response.context["chart_data"]
-        self.assertEqual(chart_data["monthly"]["labels"], ["2026-03"])
-        self.assertEqual(chart_data["monthly"]["revenue"], [1200000.0])
-        self.assertEqual(chart_data["monthly"]["units"], [1])
+        self.assertEqual(chart_data["monthly"]["labels"], ["2026-03", "2026-04"])
+        self.assertEqual(chart_data["monthly"]["revenue"], [1200000.0, 0.0])
+        self.assertEqual(chart_data["monthly"]["units"], [1, 0])
         self.assertEqual(
             chart_data["by_make"],
             {"labels": ["Toyota"], "revenue": [1200000.0], "colors": [BRAND_COLORS[0]]},

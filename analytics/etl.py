@@ -46,6 +46,7 @@ RAW_TABLES = {
         "sale_id BIGINT, car_id BIGINT, customer_id BIGINT, agent_id BIGINT, "
         "sale_price DECIMAL(12, 2), sold_at TIMESTAMP"
     ),
+    "refresh": "refreshed_at TIMESTAMP, time_zone VARCHAR",
     "source_totals": "sales_count BIGINT, revenue DECIMAL(18, 2), car_count BIGINT",
 }
 
@@ -192,6 +193,8 @@ def refresh_warehouse(db_path=None, demo_bad_record=False):
     build_path = work_dir / path.name
     try:
         data = extract()
+        started_at = run.started_at.astimezone(UTC).replace(tzinfo=None)
+        data["refresh"] = [(started_at, settings.TIME_ZONE)]
         run.sales_count = len(data["sales"])
         run.agent_count = len(data["agents"])
         run.car_count = len(data["cars"])
