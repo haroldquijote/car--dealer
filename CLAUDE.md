@@ -11,6 +11,27 @@ Keep it small and finished. See `README.md` for setup and layout.
 - Check that a library feature exists in the version pinned in `requirements.txt`.
 - Stay in the scope of the current task. Report unrelated problems; do not fix them silently.
 
+## Team
+
+The main session is the manager. The agents in `.claude/agents/` are `programmer`, `lead`, and `qa`.
+If you are one of those agents, follow your own file and skip this section.
+
+- **Use the team** for changes to sales, money, permissions, or stored data. **Work alone** on styling,
+  wording, docs, and small fixes.
+- Plans, specs, and task logs live in the owner's Obsidian vault. `CLAUDE.local.md` has the paths.
+
+1. Write the spec: goal, acceptance criteria, what is out of scope, open questions. The owner answers
+   the questions and approves it before any code.
+2. Create the branch, then give `programmer` the full spec. Agents do not see this conversation.
+3. Give `lead` the spec and the branch, without your own opinion of the code.
+4. On `CHANGES`, send the problems back to `programmer`, then review again. After two failed rounds,
+   stop and tell the owner.
+5. After `APPROVED`, give `qa` the spec. On `FAIL`, return to step 2.
+6. Check the results yourself, commit, write the task log, and report what was not tested.
+   The owner decides on the merge.
+
+Run only one agent at a time in this folder, because they share its files.
+
 ## Business rules
 
 - A car can be sold once. Recording a sale marks it `sold`.

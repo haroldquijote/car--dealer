@@ -1,6 +1,10 @@
 """Start a throwaway copy of the Docker stack, run the browser tests, then remove it.
 
 Uses its own Compose project and port, so your normal containers and data are not touched.
+
+    python scripts/e2e.py        run the browser tests, then clean up
+    python scripts/e2e.py up     start the copy and leave it running, for testing by hand
+    python scripts/e2e.py down   remove the copy and its data
 """
 
 import os
@@ -40,18 +44,39 @@ def manage(*args, env=()):
     compose("exec", "-T", *options, "web", "python", "manage.py", *args)
 
 
+def start():
+    remove()  # always begin with fresh demo data
+    compose("up", "-d", "--build", "--wait")
+    manage(
+        "createsuperuser",
+        "--noinput",
+        "--username=e2e",
+        "--email=e2e@example.com",
+        env=["DJANGO_SUPERUSER_PASSWORD"],
+    )
+    manage("seed_demo")
+    manage("refresh_analytics")
+
+
+def remove():
+    compose("down", "-v", "--remove-orphans")
+
+
 def main():
+    action = sys.argv[1] if len(sys.argv) > 1 else "test"
+    if action not in {"test", "up", "down"}:
+        raise SystemExit("Use: e2e.py [up|down]")
+    if action == "down":
+        remove()
+        return
+    keep = False
     try:
-        compose("up", "-d", "--build", "--wait")
-        manage(
-            "createsuperuser",
-            "--noinput",
-            "--username=e2e",
-            "--email=e2e@example.com",
-            env=["DJANGO_SUPERUSER_PASSWORD"],
-        )
-        manage("seed_demo")
-        manage("refresh_analytics")
+        start()
+        if action == "up":
+            keep = True
+            print(f"Ready: {ENV['E2E_BASE_URL']}")
+            print(f"Demo login: {ENV['E2E_USERNAME']} / {ENV['E2E_PASSWORD']}")
+            return
         run(sys.executable, "-m", "unittest", "-v", "e2e.test_flows")
     except subprocess.CalledProcessError:
         subprocess.run(
@@ -59,7 +84,8 @@ def main():
         )
         raise SystemExit(1) from None
     finally:
-        compose("down", "-v", "--remove-orphans")
+        if not keep:
+            remove()
 
 
 if __name__ == "__main__":
