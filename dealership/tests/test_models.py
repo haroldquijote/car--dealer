@@ -1,9 +1,11 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase
+from django.utils import timezone
 
 from dealership.models import Agent, Car, CarPhoto, Customer, Manager, Sale
 
@@ -207,3 +209,61 @@ class SaleTests(TestCase):
             self.customer.delete()
         with self.assertRaises(ProtectedError):
             self.agent.delete()
+
+    def deactivate_agent(self):
+        self.agent.is_active = False
+        self.agent.save(update_fields=["is_active"])
+
+    def test_sale_dated_in_the_future_is_rejected(self):
+        sale = Sale(
+            car=self.car,
+            customer=self.customer,
+            agent=self.agent,
+            sale_price=Decimal("1300000.00"),
+            sold_at=timezone.now() + timedelta(days=1),
+        )
+        with self.assertRaises(ValidationError) as error:
+            sale.full_clean()
+        self.assertIn("sold_at", error.exception.message_dict)
+        self.car.refresh_from_db()
+        self.assertEqual(self.car.status, Car.Status.AVAILABLE)
+        self.assertEqual(Sale.objects.count(), 0)
+
+    def test_sale_at_current_time_is_accepted(self):
+        sale = self.make_sale(sold_at=timezone.now())
+        self.assertEqual(Sale.objects.get(), sale)
+
+    def test_sale_in_the_past_is_accepted(self):
+        sale = self.make_sale(sold_at=timezone.now() - timedelta(days=400))
+        self.assertEqual(Sale.objects.get(), sale)
+
+    def test_existing_sale_cannot_be_moved_into_the_future(self):
+        sale = self.make_sale()
+        sale.sold_at = timezone.now() + timedelta(days=1)
+        with self.assertRaises(ValidationError) as error:
+            sale.full_clean()
+        self.assertIn("sold_at", error.exception.message_dict)
+
+    def test_inactive_agent_cannot_record_a_new_sale(self):
+        self.deactivate_agent()
+        sale = Sale(
+            car=self.car,
+            customer=self.customer,
+            agent=self.agent,
+            sale_price=Decimal("1300000.00"),
+        )
+        with self.assertRaises(ValidationError) as error:
+            sale.full_clean()
+        self.assertIn("agent", error.exception.message_dict)
+        self.car.refresh_from_db()
+        self.assertEqual(self.car.status, Car.Status.AVAILABLE)
+        self.assertEqual(Sale.objects.count(), 0)
+
+    def test_old_sale_by_now_inactive_agent_still_saves(self):
+        sale = self.make_sale()
+        self.deactivate_agent()
+        sale.sale_price = Decimal("1250000.00")
+        sale.full_clean()
+        sale.save()
+        sale.refresh_from_db()
+        self.assertEqual(sale.sale_price, Decimal("1250000.00"))

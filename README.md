@@ -81,6 +81,12 @@ is published, and `/reports/` still shows the previous data. The app database is
   on each other.
 - **Pinned to dbt Core 1.x:** moving to dbt v2 is a separate, later decision.
 
+## Sales rules and time zone
+
+- Sale times are entered and shown in Asia/Manila (`TIME_ZONE`). They are stored in UTC.
+- Report months are grouped in UTC, so a sale before 8:00 AM Manila time on the 1st counts in the previous month.
+- A sale cannot be dated in the future, and an inactive agent cannot record a new sale.
+
 ## Layout
 
 ```

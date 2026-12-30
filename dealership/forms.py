@@ -1,8 +1,9 @@
 from django import forms
 from django.db import transaction
+from django.db.models import Q
 from django.forms import inlineformset_factory
 
-from .models import Car, CarPhoto, Customer, Sale
+from .models import Agent, Car, CarPhoto, Customer, Sale
 
 
 class CarForm(forms.ModelForm):
@@ -24,6 +25,16 @@ class CarForm(forms.ModelForm):
             "agents": forms.CheckboxSelectMultiple,
             "description": forms.Textarea(attrs={"rows": 3}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Active agents, plus any already assigned to this car, so editing keeps them.
+        queryset = Agent.objects.filter(is_active=True)
+        if self.instance.pk:
+            queryset = Agent.objects.filter(
+                Q(is_active=True) | Q(pk__in=self.instance.agents.values("pk"))
+            )
+        self.fields["agents"].queryset = queryset
 
 
 class CarPhotoForm(forms.ModelForm):
@@ -87,6 +98,13 @@ class CustomerForm(forms.ModelForm):
             "notes": forms.Textarea(attrs={"rows": 2}),
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Active agents, plus the customer's current agent, so editing keeps them.
+        self.fields["agent"].queryset = Agent.objects.filter(
+            Q(is_active=True) | Q(pk=self.instance.agent_id)
+        )
+
 
 class SaleForm(forms.ModelForm):
     class Meta:
@@ -104,6 +122,7 @@ class SaleForm(forms.ModelForm):
         self.fields["car"].queryset = Car.objects.filter(
             status__in=[Car.Status.AVAILABLE, Car.Status.RESERVED]
         )
+        self.fields["agent"].queryset = Agent.objects.filter(is_active=True)
         self.fields["sold_at"].input_formats = [
             "%Y-%m-%dT%H:%M",
             *self.fields["sold_at"].input_formats,
