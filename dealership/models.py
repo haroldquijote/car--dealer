@@ -87,6 +87,19 @@ class Car(models.Model):
     def __str__(self):
         return f"{self.year} {self.make} {self.model} ({self.vin})"
 
+    def clean(self):
+        # A car is Sold exactly when it has a sale. Check the sale table, not the status field.
+        has_sale = self.pk is not None and Sale.objects.filter(car_id=self.pk).exists()
+        if has_sale and self.status != Car.Status.SOLD:
+            raise ValidationError({"status": "This car has a sale, so its status must stay Sold."})
+        if not has_sale and self.status == Car.Status.SOLD:
+            raise ValidationError(
+                {
+                    "status": "Only recording a sale can mark a car as Sold. "
+                    "Choose Available or Reserved."
+                }
+            )
+
 
 class CarPhoto(models.Model):
     car = models.ForeignKey(Car, on_delete=models.CASCADE, related_name="photos")
@@ -148,12 +161,19 @@ class Sale(models.Model):
     def save(self, *args, **kwargs):
         with transaction.atomic():
             is_new = self._state.adding
-            if is_new and self.car.status == Car.Status.SOLD:
-                raise ValidationError({"car": "This car is already marked as sold."})
+            car = self.car
+            if is_new:
+                # Lock the car row before the sale row is inserted. The car edit takes the
+                # same lock first, so the two can't deadlock on PostgreSQL. The locked row is
+                # the one checked and written, not the caller's possibly stale copy.
+                car = Car.objects.select_for_update().get(pk=self.car_id)
+                if car.status == Car.Status.SOLD:
+                    raise ValidationError({"car": "This car is already marked as sold."})
             super().save(*args, **kwargs)
-            if self.car.status != Car.Status.SOLD:
-                self.car.status = Car.Status.SOLD
-                self.car.save(update_fields=["status"])
+            if car.status != Car.Status.SOLD:
+                car.status = Car.Status.SOLD
+                car.save(update_fields=["status"])
+            self.car.status = Car.Status.SOLD
             if is_new and self.customer.agent_id != self.agent_id:
                 self.customer.agent = self.agent
                 self.customer.save(update_fields=["agent"])

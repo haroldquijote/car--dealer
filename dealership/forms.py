@@ -35,6 +35,55 @@ class CarForm(forms.ModelForm):
                 Q(is_active=True) | Q(pk__in=self.instance.agents.values("pk"))
             )
         self.fields["agents"].queryset = queryset
+        self._set_status_choices()
+
+    def _set_status_choices(self):
+        status = self.fields["status"]
+        has_sale = (
+            self.instance.pk is not None and Sale.objects.filter(car_id=self.instance.pk).exists()
+        )
+        if has_sale:
+            # Locked: the car stays Sold, and the only choice says so.
+            status.choices = [(Car.Status.SOLD, Car.Status.SOLD.label)]
+            status.help_text = "This car has a sale, so it stays Sold."
+            status.error_messages = {
+                **status.error_messages,
+                "invalid_choice": (
+                    "This car has been sold, so its status stays Sold. "
+                    "Save again to keep your other changes. Any new photos must be "
+                    "chosen again before saving."
+                ),
+            }
+            return
+        # A blank choice means a car marked Sold without a sale must be corrected on save,
+        # rather than silently taking the first option.
+        status.choices = [
+            ("", "---------"),
+            (Car.Status.AVAILABLE, Car.Status.AVAILABLE.label),
+            (Car.Status.RESERVED, Car.Status.RESERVED.label),
+        ]
+        status.error_messages = {
+            **status.error_messages,
+            "invalid_choice": "Choose Available or Reserved. Only a sale can mark a car as Sold.",
+        }
+        if self.instance.status == Car.Status.SOLD:
+            status.help_text = (
+                "This car is marked Sold but has no sale. Choose Available or Reserved."
+            )
+
+    def _update_errors(self, errors):
+        # When the status field has its own error, the model rule on the same field would
+        # add a second message for the same problem, so that repeat is dropped.
+        if self.has_error("status") and hasattr(errors, "error_dict"):
+            remaining = {
+                field: messages
+                for field, messages in errors.message_dict.items()
+                if field != "status"
+            }
+            if not remaining:
+                return
+            errors = forms.ValidationError(remaining)
+        super()._update_errors(errors)
 
 
 class CarPhotoForm(forms.ModelForm):
