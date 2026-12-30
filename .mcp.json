@@ -8,7 +8,6 @@
         "-y",
         "--prefer-offline",
         "@playwright/mcp@0.0.88",
-        "--headless",
         "--isolated",
         "--output-dir",
         "${TEMP}/car-dealer-qa"
