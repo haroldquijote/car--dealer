@@ -1,5 +1,322 @@
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 100 700;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-sans-latin.woff2") format("woff2");
+}
+
+/* The second file holds the peso sign. */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 100 700;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0;
+}
+
+:root {
+  --blue: #1d4ed8;
+  --blue-dark: #1e40af;
+  --blue-soft: #eff4ff;
+  --ink: #172033;
+  --muted: #53607a;
+  --line: #d5deed;
+  --field-line: #8492ab;
+  --danger: #b42332;
+  --bs-body-font-family: "IBM Plex Sans", system-ui, sans-serif;
+  --bs-body-color: var(--ink);
+  --bs-secondary-color: var(--muted);
+  --bs-link-color-rgb: 29, 78, 216;
+  --bs-link-hover-color-rgb: 30, 64, 175;
+  --bs-form-invalid-color: var(--danger);
+  --bs-form-invalid-border-color: var(--danger);
+}
+
 body {
-  background-color: #f8f9fa;
+  background-color: #fff;
+}
+
+h1,
+h2,
+legend {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+h1 {
+  font-size: 1.875rem;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+h2,
+legend {
+  font-size: 1.375rem;
+}
+
+code {
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* Menu */
+.site-nav {
+  background: #fff;
+  border-bottom: 2px solid var(--blue);
+}
+
+.site-nav .navbar-brand {
+  color: var(--blue);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.site-nav .nav-link,
+.site-nav .account {
+  font-size: 1.125rem;
+}
+
+.site-nav .nav-link {
+  color: var(--ink);
+  padding: 0.75rem 0.9rem;
+}
+
+.site-nav .nav-link:hover {
+  color: var(--blue);
+}
+
+.site-nav .nav-link.active {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.site-nav .navbar-toggler {
+  min-width: 44px;
+  min-height: 44px;
+  border-color: var(--line);
+  color: var(--ink);
+  font-size: 1.125rem;
+}
+
+.site-nav .navbar-toggler:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 0.2rem rgba(29, 78, 216, 0.3);
+}
+
+.site-nav .account-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 992px) {
+  .site-nav {
+    padding-block: 0;
+  }
+
+  .site-nav .navbar-nav .nav-link {
+    padding: 1.25rem 0.9rem;
+  }
+
+  .site-nav .nav-link.active {
+    box-shadow: inset 0 -3px var(--blue);
+  }
+}
+
+@media (max-width: 991.98px) {
+  .site-nav .navbar-nav {
+    border-top: 1px solid var(--line);
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+  }
+
+  .site-nav .nav-link {
+    border-radius: 0.375rem;
+  }
+
+  .site-nav .nav-link.active {
+    background: var(--blue-soft);
+  }
+
+  .site-nav .account {
+    border-top: 1px solid var(--line);
+    justify-content: space-between;
+    margin-top: 0.5rem;
+    padding: 0.75rem 0.9rem 0.5rem;
+  }
+}
+
+/* Buttons */
+.btn {
+  align-items: center;
+  display: inline-flex;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.btn-primary {
+  --bs-btn-bg: var(--blue);
+  --bs-btn-border-color: var(--blue);
+  --bs-btn-hover-bg: var(--blue-dark);
+  --bs-btn-hover-border-color: var(--blue-dark);
+  --bs-btn-active-bg: var(--blue-dark);
+  --bs-btn-active-border-color: var(--blue-dark);
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--blue);
+  --bs-btn-border-color: var(--blue);
+  --bs-btn-hover-bg: var(--blue);
+  --bs-btn-hover-border-color: var(--blue);
+  --bs-btn-active-bg: var(--blue-dark);
+  --bs-btn-active-border-color: var(--blue-dark);
+}
+
+/* Cards */
+.card {
+  border-color: var(--line);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.login-card {
+  max-width: 420px;
+}
+
+/* Forms */
+.form-label {
+  display: block;
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+
+.form-control,
+.form-select {
+  border-color: var(--field-line);
+  min-height: 44px;
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 0.2rem rgba(29, 78, 216, 0.2);
+}
+
+.form-control[type="file"] {
+  padding-block: 0.5625rem;
+}
+
+.form-control::file-selector-button {
+  margin-block: -0.5625rem;
+  padding-block: 0.5625rem;
+}
+
+.input-group-text {
+  background: var(--blue-soft);
+  border-color: var(--field-line);
+  color: var(--ink);
+}
+
+.form-text {
+  color: var(--muted);
+}
+
+.form-check-input,
+.form-check input {
+  accent-color: var(--blue);
+  border-color: var(--field-line);
+  height: 1.15rem;
+  width: 1.15rem;
+}
+
+.form-check input:not(.form-check-input) {
+  float: left;
+  margin-left: -1.5em;
+  margin-top: 0.2em;
+}
+
+.form-check-input:checked {
+  background-color: var(--blue);
+  border-color: var(--blue);
+}
+
+.choice-list {
+  display: grid;
+  gap: 0.25rem 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+}
+
+.errorlist {
+  color: var(--danger);
+  font-size: 0.9rem;
+  list-style: none;
+  margin: 0.3rem 0 0;
+  padding: 0;
+}
+
+.alert .errorlist {
+  color: inherit;
+  font-size: inherit;
+  margin: 0;
+}
+
+/* Tables and status labels */
+.table {
+  --bs-table-color: var(--ink);
+  --bs-table-border-color: var(--line);
+}
+
+.table th,
+.table td {
+  padding: 0.65rem 0.75rem;
+}
+
+.table thead th {
+  background: var(--blue-soft);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.table .price {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.details th {
+  width: 8rem;
+}
+
+.details td,
+.details code {
+  overflow-wrap: anywhere;
+}
+
+.status {
+  background: #e8ebf0;
+  border-radius: 0.25rem;
+  color: #414b5e;
+  display: inline-block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 0.2rem 0.5rem;
+  white-space: nowrap;
+}
+
+.status-available {
+  background: #dcf5e6;
+  color: #12603a;
+}
+
+.status-reserved {
+  background: #fdefc8;
+  color: #744a05;
 }
 
 .car-thumb {
@@ -18,9 +335,5 @@ body {
   nav,
   .no-print {
     display: none !important;
-  }
-
-  body {
-    background-color: #fff;
   }
 }

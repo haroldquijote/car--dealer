@@ -1,0 +1,25 @@
+from django import forms, template
+
+from dealership import formatting
+
+register = template.Library()
+register.filter("peso", formatting.peso)
+
+
+@register.filter
+def styled(field):
+    """Render a form field's input with the Bootstrap classes for its type."""
+    widget = field.field.widget
+    if isinstance(widget, forms.CheckboxInput):
+        css = "form-check-input"
+    elif isinstance(widget, forms.Select):
+        css = "form-select"
+    else:
+        css = "form-control"
+    if field.errors:
+        css += " is-invalid"
+    html = field.as_widget(attrs={"class": css})
+    if field.field.show_hidden_initial:
+        # Django adds this input itself when a field is printed directly.
+        html += field.as_hidden(only_initial=True)
+    return html

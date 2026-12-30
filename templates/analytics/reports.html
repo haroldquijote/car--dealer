@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Reports{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h3 mb-0">Reports</h1>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Reports</h1>
   {% if warehouse_ready %}
     <span class="text-muted small">Last refreshed: {{ last_refreshed }} UTC</span>
   {% endif %}
@@ -13,7 +13,7 @@
     Reports are not ready yet. Run <code>python manage.py refresh_analytics</code> to build them.
   </div>
 {% else %}
-<div class="row row-cols-1 row-cols-md-3 row-cols-xl-6 g-3 mb-4">
+<div class="row row-cols-1 row-cols-md-3 g-3 mb-4">
   <div class="col">
     <div class="card h-100 text-center">
       <div class="card-body p-3">
@@ -103,7 +103,7 @@
       <div class="card-body">
         <h2 class="h6">Agent leaderboard</h2>
         <div class="table-responsive">
-          <table class="table table-sm table-striped align-middle mb-0">
+          <table class="table table-sm align-middle mb-0">
             <thead>
               <tr>
                 <th>Agent</th>
@@ -118,7 +118,7 @@
             <tbody>
             {% for row in agent_rows %}
               <tr>
-                <td>{{ row.agent_name }}{% if not row.is_active %} <span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
+                <td>{{ row.agent_name }}{% if not row.is_active %} <span class="status">Inactive</span>{% endif %}</td>
                 <td>{{ row.manager_name }}</td>
                 <td class="text-end">{{ row.customer_count }}</td>
                 <td class="text-end">{{ row.sales_count }}</td>
@@ -138,9 +138,15 @@
 {{ chart_data|json_script:"chart-data" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script>
-  (function () {
+  // Wait for the page font, so the charts are not drawn in the fallback font.
+  document.fonts.ready.then(() => {
     const data = JSON.parse(document.getElementById("chart-data").textContent);
     const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+    const pesoFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const peso = (value) => `₱${pesoFormat.format(value)}`;
+    const style = getComputedStyle(document.body);
+    Chart.defaults.font.family = style.fontFamily;
+    Chart.defaults.color = style.color;
 
     new Chart(document.getElementById("monthly-chart"), {
       data: {
@@ -150,15 +156,16 @@
             type: "bar",
             label: "Revenue",
             data: data.monthly.revenue,
-            backgroundColor: "rgba(13, 110, 253, 0.6)",
+            backgroundColor: "#1d4ed8",
+            order: 1, // Drawn first, so the line stays visible.
             yAxisID: "y",
           },
           {
             type: "line",
             label: "Units sold",
             data: data.monthly.units,
-            borderColor: "rgba(25, 135, 84, 1)",
-            backgroundColor: "rgba(25, 135, 84, 1)",
+            borderColor: "#172033",
+            backgroundColor: "#172033",
             tension: 0.25,
             yAxisID: "y1",
           },
@@ -168,12 +175,22 @@
         responsive: true,
         maintainAspectRatio: false,
         scales: {
-          y: { beginAtZero: true, ticks: { callback: (value) => numberFormat.format(value) } },
+          y: { beginAtZero: true, ticks: { callback: (value) => `₱${numberFormat.format(value)}` } },
           y1: {
             beginAtZero: true,
             position: "right",
             grid: { drawOnChartArea: false },
             ticks: { precision: 0 },
+          },
+        },
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: (context) =>
+                `${context.dataset.label}: ${
+                  context.dataset.yAxisID === "y" ? peso(context.parsed.y) : context.parsed.y
+                }`,
+            },
           },
         },
       },
@@ -191,7 +208,7 @@
         plugins: {
           tooltip: {
             callbacks: {
-              label: (context) => `${context.label}: ${numberFormat.format(context.parsed)}`,
+              label: (context) => `${context.label}: ${peso(context.parsed)}`,
             },
           },
         },
@@ -222,7 +239,7 @@
         plugins: { legend: { display: false } },
       },
     });
-  })();
+  });
 </script>
 {% endif %}
 {% endblock %}

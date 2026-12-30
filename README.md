@@ -105,7 +105,7 @@ config/          Django project (settings/base, dev, prod; urls; wsgi)
 dealership/      Main Django app (models, views, templates, tests, commands)
 analytics/       Reporting pipeline (etl.py, dbt/ project), report queries, /reports/ view
 templates/       Global templates (base, registration, dealership, analytics)
-static/          Static assets
+static/          Shared styles (css/site.css) and the IBM Plex Sans font files
 data/            Generated report database (analytics.duckdb), gitignored
 media/           Uploaded car photos, gitignored; served at /media/ to logged-in users only
 Dockerfile       Production image (python:3.12-slim, Gunicorn, non-root user)

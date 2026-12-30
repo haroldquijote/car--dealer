@@ -68,17 +68,17 @@ class ReportViewTests(WarehouseDirMixin, TestCase):
         self.assertEqual(
             response.context["kpis"],
             {
-                "total_revenue": "1,200,000.00",
+                "total_revenue": "₱1,200,000.00",
                 "units_sold": "1",
-                "avg_sale_price": "1,200,000.00",
+                "avg_sale_price": "₱1,200,000.00",
                 "avg_discount_pct": "11.1%",
                 "available_units": "1",
-                "available_value": "800,000.00",
+                "available_value": "₱800,000.00",
             },
         )
         self.assertTrue(response.context["last_refreshed"])
         self.assertContains(response, "Total sales")
-        self.assertContains(response, "1,200,000.00")
+        self.assertContains(response, "₱1,200,000.00")
         self.assertContains(response, "Juan Dela Cruz")
         self.assertContains(response, "Ana Reyes")
         self.assertContains(response, 'id="chart-data"')
@@ -89,7 +89,7 @@ class ReportViewTests(WarehouseDirMixin, TestCase):
         rows = {row["agent_name"]: row for row in response.context["agent_rows"]}
         self.assertEqual(rows["Juan Dela Cruz"]["sales_count"], 1)
         self.assertEqual(rows["Ana Reyes"]["sales_count"], 0)
-        self.assertEqual(rows["Ana Reyes"]["revenue"], "0.00")
+        self.assertEqual(rows["Ana Reyes"]["revenue"], "₱0.00")
 
         chart_data = response.context["chart_data"]
         self.assertEqual(chart_data["monthly"]["labels"], ["2026-03"])

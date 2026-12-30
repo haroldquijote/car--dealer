@@ -3,13 +3,11 @@ from pathlib import Path
 import duckdb
 from django.conf import settings
 
+from dealership.formatting import peso
+
 
 def warehouse_path():
     return Path(settings.ANALYTICS_DB_PATH)
-
-
-def _money(value):
-    return f"{value:,.2f}"
 
 
 def load_report_data():
@@ -49,12 +47,12 @@ def load_report_data():
     available = inventory_by_status.get("available", {"units": 0, "total_value": 0.0})
 
     kpis = {
-        "total_revenue": _money(total_revenue),
+        "total_revenue": peso(total_revenue),
         "units_sold": f"{units_sold:,}",
-        "avg_sale_price": _money(avg_sale_price),
+        "avg_sale_price": peso(avg_sale_price),
         "avg_discount_pct": f"{avg_discount_pct:.1f}%",
         "available_units": f"{int(available['units']):,}",
-        "available_value": _money(float(available["total_value"])),
+        "available_value": peso(float(available["total_value"])),
     }
 
     chart_data = {
@@ -81,8 +79,8 @@ def load_report_data():
             "is_active": bool(row["is_active"]),
             "customer_count": int(row["customer_count"]),
             "sales_count": int(row["sales_count"]),
-            "revenue": _money(float(row["revenue"])),
-            "avg_sale_price": _money(float(row["avg_sale_price"])),
+            "revenue": peso(float(row["revenue"])),
+            "avg_sale_price": peso(float(row["avg_sale_price"])),
             "avg_discount_pct": f"{float(row['avg_discount_pct']):.1f}%",
         }
         for row in agents.to_dict("records")

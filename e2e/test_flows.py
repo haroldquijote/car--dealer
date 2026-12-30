@@ -2,6 +2,7 @@
 
 import io
 import os
+import random
 import re
 import unittest
 import uuid
@@ -50,9 +51,12 @@ class BrowserFlowTests(unittest.TestCase):
         return name
 
     def add_car(self):
-        """Add a car with a photo. Returns (car detail URL, allowed agent name)."""
+        """Add a car with a photo. Returns (car detail URL, allowed agent name).
+
+        The VIN uses wide letters, so the phone test sees the widest case.
+        """
         self.page.goto("/cars/new/")
-        self.page.fill("#id_vin", f"E2E{uuid.uuid4().hex[:14].upper()}")
+        self.page.fill("#id_vin", "".join(random.choices("WMGDHN", k=17)))
         self.page.fill("#id_make", "Toyota")
         self.page.fill("#id_model", "Vios")
         self.page.fill("#id_year", "2024")
@@ -91,10 +95,66 @@ class BrowserFlowTests(unittest.TestCase):
         expect(self.page.get_by_text("Sold", exact=True).first).to_be_visible()
         expect(self.page.get_by_role("link", name="Record sale")).to_have_count(0)
 
+    def test_chart_tooltip_shows_full_peso_format(self):
+        self.page.goto("/reports/")
+        self.page.wait_for_function("window.Chart && Chart.getChart('monthly-chart')")
+        for chart in ("monthly-chart", "brand-chart"):
+            label = self.page.evaluate(
+                """id => {
+                    const chart = Chart.getChart(id);
+                    const first = { datasetIndex: 0, index: 0 };
+                    chart.tooltip.setActiveElements([first], { x: 0, y: 0 });
+                    chart.update();
+                    return chart.tooltip.body[0].lines[0];
+                }""",
+                chart,
+            )
+            self.assertRegex(label, r"₱[\d,]+\.\d{2}$")
+
     def test_reports_page_shows_data(self):
         self.page.goto("/reports/")
         expect(self.page.get_by_text("Cars sold")).to_be_visible()
         expect(self.page.get_by_text("Reports are not ready yet")).to_have_count(0)
+
+    def assert_fits(self, path):
+        self.page.goto(path)
+        width = self.page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(width, self.page.viewport_size["width"], path)
+        # Cards hide what sticks out, so the page width alone would miss it.
+        cut_off = self.page.locator(".card").evaluate_all(
+            "cards => cards.filter(card => card.scrollWidth > card.clientWidth).length"
+        )
+        self.assertEqual(cut_off, 0, path)
+
+    def test_phone_menu_and_page_width(self):
+        car_url, _ = self.add_car()
+        for width in (390, 320):
+            self.page.set_viewport_size({"width": width, "height": 800})
+            for path in (
+                "/",
+                "/cars/",
+                "/cars/new/",
+                car_url,
+                f"{car_url}edit/",
+                "/sales/",
+                "/sales/new/",
+                "/customers/",
+                "/customers/new/",
+                "/reports/",
+            ):
+                self.assert_fits(path)
+        logout = self.page.get_by_role("button", name="Log out")
+        expect(logout).to_be_hidden()
+        menu = self.page.get_by_role("button", name="Menu")
+        menu.focus()
+        self.page.keyboard.press("Enter")
+        expect(logout).to_be_visible()
+        self.page.get_by_role("link", name="Customers", exact=True).click()
+        expect(self.page.get_by_role("heading", name="Customers")).to_be_visible()
+        menu.click()
+        logout.click()
+        expect(self.page.get_by_role("heading", name="Log in")).to_be_visible()
+        self.assert_fits("/accounts/login/")
 
 
 if __name__ == "__main__":

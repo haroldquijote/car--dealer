@@ -1,13 +1,14 @@
 {% extends "base.html" %}
+{% load ui %}
 {% block title %}{{ car.year }} {{ car.make }} {{ car.model }}{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h3 mb-0">{{ car.year }} {{ car.make }} {{ car.model }}</h1>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="mb-0">{{ car.year }} {{ car.make }} {{ car.model }}</h1>
   <div class="no-print">
     {% if car.status != "sold" %}
-      <a class="btn btn-success" href="{% url 'dealership:sale_create' %}?car={{ car.pk }}">Record sale</a>
+      <a class="btn btn-primary" href="{% url 'dealership:sale_create' %}?car={{ car.pk }}">Record sale</a>
     {% endif %}
-    <a class="btn btn-outline-secondary" href="{% url 'dealership:car_edit' pk=car.pk %}">Edit</a>
+    <a class="btn btn-outline-primary" href="{% url 'dealership:car_edit' pk=car.pk %}">Edit</a>
   </div>
 </div>
 
@@ -31,20 +32,22 @@
     {% endif %}
   </div>
   <div class="col-md-7">
-    <table class="table">
+    <div class="card mb-3">
+    <table class="table details mb-0">
       <tbody>
         <tr><th>VIN</th><td><code>{{ car.vin }}</code></td></tr>
-        <tr><th>Price</th><td>{{ car.price|floatformat:2 }}</td></tr>
-        <tr><th>Status</th><td>{{ car.get_status_display }}</td></tr>
+        <tr><th>Price</th><td>{{ car.price|peso }}</td></tr>
+        <tr><th>Status</th><td><span class="status status-{{ car.status }}">{{ car.get_status_display }}</span></td></tr>
         <tr><th>Color</th><td>{{ car.color|default:"—" }}</td></tr>
         <tr><th>Mileage</th><td>{{ car.mileage }}</td></tr>
         <tr><th>Agents</th><td>{% for agent in car.agents.all %}{{ agent }}{% if not forloop.last %}, {% endif %}{% empty %}None assigned{% endfor %}</td></tr>
         <tr><th>Description</th><td>{{ car.description|default:"—"|linebreaksbr }}</td></tr>
       </tbody>
     </table>
+    </div>
     {% if sale %}
       <div class="alert alert-secondary">
-        Sold to {{ sale.customer.name }} by {{ sale.agent.name }} on {{ sale.sold_at|date:"Y-m-d H:i" }} for {{ sale.sale_price|floatformat:2 }}.
+        Sold to {{ sale.customer.name }} by {{ sale.agent.name }} on {{ sale.sold_at|date:"Y-m-d H:i" }} for {{ sale.sale_price|peso }}.
         <a href="{% url 'dealership:sale_detail' pk=sale.pk %}">View sale</a>
       </div>
     {% endif %}
