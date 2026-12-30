@@ -231,6 +231,56 @@ class CarEditViewTests(DealershipViewTestCase):
         self.assertEqual(response.status_code, 404)
 
 
+class CarMainPhotoTests(DealershipViewTestCase):
+    """Changing which photo is the main one, in a single save."""
+
+    def setUp(self):
+        super().setUp()
+        self.old = CarPhoto.objects.create(car=self.car, image=make_image("a.jpg"), is_primary=True)
+
+    def save_photos(self, existing, new=()):
+        data = self.car_fields(vin=self.car.vin)
+        data.update(formset_management("photos", total=len(existing) + len(new)))
+        data["photos-INITIAL_FORMS"] = str(len(existing))
+        for index, (photo, extra) in enumerate(existing):
+            data[f"photos-{index}-id"] = str(photo.pk)
+            data[f"photos-{index}-position"] = str(index)
+            data.update({f"photos-{index}-{key}": value for key, value in extra.items()})
+        for index, extra in enumerate(new, start=len(existing)):
+            data[f"photos-{index}-image"] = make_image("new.jpg")
+            data[f"photos-{index}-position"] = str(index)
+            data.update({f"photos-{index}-{key}": value for key, value in extra.items()})
+        return self.client.post(reverse("dealership:car_edit", args=[self.car.pk]), data)
+
+    def main_photo(self):
+        return self.car.photos.get(is_primary=True)
+
+    def test_new_photo_replaces_main_photo(self):
+        response = self.save_photos([(self.old, {})], new=[{"is_primary": "on"}])
+        self.assertEqual(response.status_code, 302)
+        self.assertNotEqual(self.main_photo(), self.old)
+        self.assertEqual(self.car.photos.count(), 2)
+
+    def test_delete_main_photo_and_add_new_main_photo(self):
+        ticked = {"is_primary": "on", "DELETE": "on"}
+        response = self.save_photos([(self.old, ticked)], new=[{"is_primary": "on"}])
+        self.assertEqual(response.status_code, 302)
+        self.assertNotEqual(self.main_photo(), self.old)
+        self.assertEqual(self.car.photos.count(), 1)
+
+    def test_existing_photo_becomes_main_photo(self):
+        other = CarPhoto.objects.create(car=self.car, image=make_image("b.jpg"), position=1)
+        response = self.save_photos([(self.old, {}), (other, {"is_primary": "on"})])
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.main_photo(), other)
+
+    def test_two_main_photos_are_rejected_and_nothing_changes(self):
+        response = self.save_photos([(self.old, {"is_primary": "on"})], new=[{"is_primary": "on"}])
+        self.assertContains(response, "Only one photo per car can be marked as primary.")
+        self.assertEqual(self.main_photo(), self.old)
+        self.assertEqual(self.car.photos.count(), 1)
+
+
 class CarDetailViewTests(DealershipViewTestCase):
     def test_shows_car_details_without_photos(self):
         response = self.client.get(reverse("dealership:car_detail", args=[self.car.pk]))
