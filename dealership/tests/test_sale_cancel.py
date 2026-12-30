@@ -15,6 +15,7 @@ from django.test import Client, TestCase, TransactionTestCase, skipUnlessDBFeatu
 from django.urls import reverse
 from django.utils import timezone
 
+from dealership.formatting import when as format_when
 from dealership.models import Agent, Car, Customer, Manager, Sale
 from dealership.services import cancel_sale, create_sale, is_manager
 
@@ -464,7 +465,7 @@ class CancelSaleDisplayTests(SaleFixtureMixin, TestCase):
         # Viewed by a different manager, so the navbar can't supply the canceller's name.
         self.client.force_login(make_user("ana", manager=True))
         response = self.client.get(self.detail_url)
-        when = timezone.localtime(self.sale.cancelled_at).strftime("%Y-%m-%d %H:%M")
+        when = format_when(timezone.localtime(self.sale.cancelled_at))
         self.assertContains(response, "Cancelled")
         self.assertContains(response, f"by {self.manager_user.get_username()} on {when}")
         self.assertContains(response, REASON)

@@ -15,7 +15,7 @@
 
 {% if sale.is_cancelled %}
 <div class="alert alert-secondary" role="alert">
-  <strong>Cancelled</strong> by {{ sale.cancelled_by.get_username }} on {{ sale.cancelled_at|date:"Y-m-d H:i" }}.
+  <strong>Cancelled</strong> by {{ sale.cancelled_by.get_username }} on {{ sale.cancelled_at|when }}.
   <div>Reason: {{ sale.cancel_reason|linebreaksbr }}</div>
 </div>
 {% endif %}
@@ -37,7 +37,7 @@
         <tr><th>Customer</th><td><a href="{% url 'dealership:customer_detail' pk=sale.customer.pk %}">{{ sale.customer }}</a></td></tr>
         <tr><th>Agent</th><td>{{ sale.agent }}</td></tr>
         <tr><th>Sale price</th><td>{{ sale.sale_price|peso }}</td></tr>
-        <tr><th>Sold at</th><td>{{ sale.sold_at|date:"Y-m-d H:i" }}</td></tr>
+        <tr><th>Sold at</th><td>{{ sale.sold_at|when }}</td></tr>
       </tbody>
     </table>
     </div>

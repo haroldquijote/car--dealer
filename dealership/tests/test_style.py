@@ -1,9 +1,10 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from django.test import SimpleTestCase
 from django.urls import reverse
 
-from dealership.formatting import peso
+from dealership.formatting import peso, when
 from dealership.services import create_sale
 
 from .helpers import formset_management
@@ -16,6 +17,34 @@ class PesoTests(SimpleTestCase):
         self.assertEqual(peso(0), "₱0.00")
         self.assertEqual(peso(Decimal("0.50")), "₱0.50")
         self.assertEqual(peso(Decimal("-1200.5")), "-₱1,200.50")
+
+
+class WhenTests(SimpleTestCase):
+    def test_format(self):
+        self.assertEqual(when(datetime(2026, 12, 28, 14, 10)), "Dec 28, 2026, 2:10 PM")
+        self.assertEqual(when(datetime(2026, 5, 3, 0, 5)), "May 3, 2026, 12:05 AM")
+        self.assertEqual(when(datetime(2026, 5, 3, 12, 0)), "May 3, 2026, 12:00 PM")
+
+
+class DatePagesTests(DealershipViewTestCase):
+    def test_every_page_shows_the_sale_date_in_manila_time(self):
+        sale = create_sale(
+            car=self.car,
+            customer=self.customer,
+            agent=self.agent,
+            sale_price=Decimal("1300000"),
+            sold_at=datetime(2026, 1, 5, 17, 30, tzinfo=UTC),
+        )
+        pages = [
+            reverse("dealership:home"),
+            reverse("dealership:car_detail", args=[self.car.pk]),
+            reverse("dealership:sale_list"),
+            reverse("dealership:sale_detail", args=[sale.pk]),
+            reverse("dealership:customer_detail", args=[self.customer.pk]),
+        ]
+        for url in pages:
+            with self.subTest(url=url):
+                self.assertContains(self.client.get(url), "Jan 6, 2026, 1:30 AM")
 
 
 class PricePagesTests(DealershipViewTestCase):
@@ -76,6 +105,20 @@ class MenuTests(DealershipViewTestCase):
         self.client.logout()
         response = self.client.get(reverse("login"))
         self.assertNotContains(response, "navbar-toggler")
+        # The form is on this page already, so the menu has no link to it.
+        self.assertNotContains(response, f'href="{reverse("login")}"')
+
+    def test_login_returns_to_the_page_first_asked_for(self):
+        self.client.logout()
+        self.user.set_password("pass12345")
+        self.user.save()
+        login_url = self.client.get(reverse("dealership:sale_list"))["Location"]
+        # Without an action, the form posts to its own address, which holds the page asked for.
+        self.assertNotContains(self.client.get(login_url), "action=")
+        response = self.client.post(
+            login_url, {"username": self.user.get_username(), "password": "pass12345"}
+        )
+        self.assertRedirects(response, reverse("dealership:sale_list"))
 
 
 class FormFieldTests(DealershipViewTestCase):

@@ -21,6 +21,8 @@
   --ink: #172033;
   --muted: #53607a;
   --line: #d5deed;
+  --slate: #64748b;
+  --line-soft: #e2e8f0;
   --field-line: #8492ab;
   --danger: #b42332;
   --bs-body-font-family: "IBM Plex Sans", system-ui, sans-serif;
@@ -180,8 +182,9 @@ code {
   overflow: hidden;
 }
 
-.login-card {
-  max-width: 420px;
+.login-box {
+  margin: 3rem auto 0;
+  max-width: 25rem;
 }
 
 /* Forms */
@@ -454,9 +457,185 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* Dashboard and reports */
+.kpi-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  margin: 0 0 1.5rem;
+}
+
+@media (min-width: 768px) {
+  .kpi-grid {
+    gap: 1rem;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .kpi-grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 992px) {
+  .kpi-grid-4 {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.kpi,
+.panel {
+  border-color: var(--line-soft);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+.kpi {
+  padding: 0.9rem 0.75rem;
+}
+
+.kpi dt {
+  color: var(--slate);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.kpi dd {
+  font-size: 1.0625rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  margin: 0.2rem 0 0;
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  .kpi {
+    padding: 1.1rem 1.25rem;
+  }
+
+  .kpi dd {
+    font-size: 1.5rem;
+  }
+}
+
+.panel h2 {
+  font-size: 1.0625rem;
+  margin: 0;
+}
+
+.panel-note {
+  color: var(--slate);
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+.panel .table {
+  --bs-table-border-color: var(--line-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.panel .table thead th {
+  color: #475569;
+  font-weight: 600;
+}
+
 .chart-box {
+  flex: 1 1 auto;
+  min-height: 300px;
+  min-width: 0;
   position: relative;
-  height: 280px;
+}
+
+.chart-box-short {
+  min-height: 220px;
+}
+
+.brand-box {
+  container-type: inline-size;
+  margin: auto 0;
+}
+
+.brand-split {
+  align-items: center;
+  display: grid;
+  gap: 1rem 1.25rem;
+  justify-items: center;
+  padding-top: 1rem;
+}
+
+@container (min-width: 25rem) {
+  .brand-split {
+    grid-template-columns: 220px 1fr;
+  }
+}
+
+.ring {
+  height: 220px;
+  position: relative;
+  width: 220px;
+}
+
+/* Above the total, so the pop-up is not covered. The middle of the ring is see-through. */
+.ring canvas {
+  position: relative;
+  z-index: 1;
+}
+
+.ring-total {
+  display: grid;
+  inset: 0;
+  place-content: center;
+  position: absolute;
+  text-align: center;
+}
+
+.ring-total strong {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.ring-total span {
+  color: var(--slate);
+  font-size: 0.8125rem;
+}
+
+.share-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+}
+
+.share-list li {
+  align-items: center;
+  border-bottom: 1px solid var(--line-soft);
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.4rem 0;
+}
+
+.share-list li:last-child {
+  border-bottom: 0;
+}
+
+.dot {
+  border-radius: 50%;
+  flex: none;
+  height: 0.7rem;
+  print-color-adjust: exact;
+  width: 0.7rem;
+}
+
+.brand-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.share {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  margin-left: auto;
 }
 
 @media print {

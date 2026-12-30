@@ -5,6 +5,8 @@ from dealership import formatting
 register = template.Library()
 register.filter("peso", formatting.peso)
 register.filter("km", formatting.km)
+# expects_localtime converts to Manila time first, as the built-in date filter does.
+register.filter("when", formatting.when, expects_localtime=True)
 
 
 @register.filter
