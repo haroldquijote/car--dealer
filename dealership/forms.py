@@ -21,6 +21,7 @@ class CarForm(forms.ModelForm):
             "description",
             "agents",
         ]
+        labels = {"vin": "VIN"}
         widgets = {
             "agents": forms.CheckboxSelectMultiple,
             "description": forms.Textarea(attrs={"rows": 3}),

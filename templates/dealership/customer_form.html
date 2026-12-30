@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{% if customer %}Edit customer{% else %}Add customer{% endif %}{% endblock %}
 {% block content %}
-<h1 class="h3 mb-3">{% if customer %}Edit customer{% else %}Add customer{% endif %}</h1>
-<form method="post">
+<h1 class="mb-3">{% if customer %}Edit customer{% else %}Add customer{% endif %}</h1>
+<form method="post" class="card card-body p-3 p-md-4">
   {% csrf_token %}
-  {{ form.as_p }}
-  <div class="mt-3">
+  {% include "includes/form_fields.html" %}
+  <div class="d-flex flex-wrap gap-2 mt-4">
     <button type="submit" class="btn btn-primary">Save</button>
-    <a class="btn btn-outline-secondary" href="{% if customer %}{% url 'dealership:customer_detail' pk=customer.pk %}{% else %}{% url 'dealership:customer_list' %}{% endif %}">Cancel</a>
+    <a class="btn btn-outline-primary" href="{% if customer %}{% url 'dealership:customer_detail' pk=customer.pk %}{% else %}{% url 'dealership:customer_list' %}{% endif %}">Cancel</a>
   </div>
 </form>
 {% endblock %}

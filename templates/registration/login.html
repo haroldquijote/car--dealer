@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Log in{% endblock %}
 {% block content %}
-<h1 class="h3 mb-3">Log in</h1>
-<form method="post" class="card card-body" style="max-width: 420px;">
+<h1 class="mb-3">Log in</h1>
+<form method="post" class="card card-body login-card p-3 p-md-4">
   {% csrf_token %}
-  {{ form.as_p }}
-  <button type="submit" class="btn btn-primary">Log in</button>
+  {% include "includes/form_fields.html" with single=True %}
+  <button type="submit" class="btn btn-primary mt-4">Log in</button>
 </form>
 {% endblock %}

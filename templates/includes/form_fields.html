@@ -1,0 +1,47 @@
+{% load ui %}{% comment %}
+Draws every field of `form` with its label, help text and errors.
+Pass single=True to keep the fields in one column on wide screens.
+The _helptext and _error ids match the aria-describedby that Django puts on each input.
+{% endcomment %}
+{% if form.non_field_errors %}
+  <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+{% endif %}
+{% for field in form.hidden_fields %}{{ field.errors }}{{ field }}{% endfor %}
+<div class="row g-3">
+{% for field in form.visible_fields %}
+  <div class="{% if single or field.name == 'car' or field.widget_type == 'textarea' or field.use_fieldset %}col-12{% else %}col-md-6{% endif %}">
+    {% if field.use_fieldset %}
+      <fieldset{% if field.aria_describedby %} aria-describedby="{{ field.aria_describedby }}"{% endif %}>
+        <legend class="form-label">{{ field.label }}</legend>
+        <div class="choice-list">
+        {% for option in field %}
+          <div class="form-check">
+            {{ option.tag }}
+            <label class="form-check-label" for="{{ option.id_for_label }}">{{ option.choice_label }}</label>
+          </div>
+        {% empty %}
+          <span class="form-text">None to choose from.</span>
+        {% endfor %}
+        </div>
+      </fieldset>
+    {% elif field.widget_type == "checkbox" %}
+      <div class="form-check">
+        {{ field|styled }}
+        <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      </div>
+    {% else %}
+      <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {% if field.name == "price" or field.name == "sale_price" %}
+        <div class="input-group">
+          <span class="input-group-text">₱</span>
+          {{ field|styled }}
+        </div>
+      {% else %}
+        {{ field|styled }}
+      {% endif %}
+    {% endif %}
+    {% if field.help_text %}<div class="form-text" id="{{ field.auto_id }}_helptext">{{ field.help_text|safe }}</div>{% endif %}
+    {{ field.errors }}
+  </div>
+{% endfor %}
+</div>

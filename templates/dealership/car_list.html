@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% load ui %}
 {% block title %}Cars{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h3 mb-0">Cars</h1>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Cars</h1>
   <a class="btn btn-primary" href="{% url 'dealership:car_create' %}">Add car</a>
 </div>
 
@@ -21,15 +22,16 @@
     </select>
   </div>
   <div class="col-md-2">
-    <button type="submit" class="btn btn-outline-secondary w-100">Filter</button>
+    <button type="submit" class="btn btn-outline-primary w-100">Filter</button>
   </div>
 </form>
 
 {% if cars %}
+<div class="card">
 <div class="table-responsive">
-  <table class="table table-striped align-middle">
+  <table class="table align-middle mb-0">
     <thead>
-      <tr><th>Photo</th><th>Car</th><th>VIN</th><th>Price</th><th>Status</th><th></th></tr>
+      <tr><th>Photo</th><th>Car</th><th>VIN</th><th class="price">Price</th><th>Status</th><th></th></tr>
     </thead>
     <tbody>
     {% for car in cars %}
@@ -45,13 +47,14 @@
         </td>
         <td><a href="{% url 'dealership:car_detail' pk=car.pk %}">{{ car.make }} {{ car.model }} ({{ car.year }})</a></td>
         <td><code>{{ car.vin }}</code></td>
-        <td>{{ car.price|floatformat:2 }}</td>
-        <td><span class="badge text-bg-{% if car.status == 'available' %}success{% elif car.status == 'reserved' %}warning{% else %}secondary{% endif %}">{{ car.get_status_display }}</span></td>
+        <td class="price">{{ car.price|peso }}</td>
+        <td><span class="status status-{{ car.status }}">{{ car.get_status_display }}</span></td>
         <td><a href="{% url 'dealership:car_edit' pk=car.pk %}">Edit</a></td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
+</div>
 </div>
 {% else %}
 <p class="text-muted">No cars found.</p>

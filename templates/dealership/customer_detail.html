@@ -1,14 +1,16 @@
 {% extends "base.html" %}
+{% load ui %}
 {% block title %}{{ customer.name }}{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h3 mb-0">{{ customer.name }}</h1>
-  <a class="btn btn-outline-secondary no-print" href="{% url 'dealership:customer_edit' pk=customer.pk %}">Edit</a>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="mb-0">{{ customer.name }}</h1>
+  <a class="btn btn-outline-primary no-print" href="{% url 'dealership:customer_edit' pk=customer.pk %}">Edit</a>
 </div>
 
 <div class="row g-4">
   <div class="col-md-5">
-    <table class="table">
+    <div class="card mb-3">
+    <table class="table details mb-0">
       <tbody>
         <tr><th>Email</th><td>{{ customer.email|default:"—" }}</td></tr>
         <tr><th>Phone</th><td>{{ customer.phone|default:"—" }}</td></tr>
@@ -17,27 +19,30 @@
         <tr><th>Notes</th><td>{{ customer.notes|default:"—"|linebreaksbr }}</td></tr>
       </tbody>
     </table>
+    </div>
   </div>
   <div class="col-md-7">
-    <h2 class="h5">Sales</h2>
+    <h2 class="mb-3">Sales</h2>
     {% if sales %}
+    <div class="card">
     <div class="table-responsive">
-      <table class="table table-striped align-middle">
+      <table class="table align-middle mb-0">
         <thead>
-          <tr><th>Car</th><th>Agent</th><th>Sale price</th><th>Sold at</th><th></th></tr>
+          <tr><th>Car</th><th>Agent</th><th class="price">Sale price</th><th>Sold at</th><th></th></tr>
         </thead>
         <tbody>
         {% for sale in sales %}
           <tr>
-            <td>{{ sale.car }}{% if sale.is_cancelled %} <span class="badge bg-secondary">Cancelled</span>{% endif %}</td>
+            <td>{{ sale.car }}{% if sale.is_cancelled %} <span class="status">Cancelled</span>{% endif %}</td>
             <td>{{ sale.agent }}</td>
-            <td>{{ sale.sale_price|floatformat:2 }}</td>
+            <td class="price">{{ sale.sale_price|peso }}</td>
             <td>{{ sale.sold_at|date:"Y-m-d H:i" }}</td>
             <td><a href="{% url 'dealership:sale_detail' pk=sale.pk %}">View</a></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
+    </div>
     </div>
     {% else %}
     <p class="text-muted">No sales yet.</p>

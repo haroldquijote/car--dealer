@@ -425,7 +425,7 @@ class SaleListAndDetailViewTests(DealershipViewTestCase):
         self.assertEqual(list(response.context["sales"]), [self.sale])
         self.assertContains(response, self.customer.name)
         self.assertContains(response, "Juan Dela Cruz")
-        self.assertContains(response, "1300000.00")
+        self.assertContains(response, "₱1,300,000.00")
 
     def test_sale_detail_shows_sale(self):
         response = self.client.get(reverse("dealership:sale_detail", args=[self.sale.pk]))
