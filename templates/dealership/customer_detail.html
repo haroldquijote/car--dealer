@@ -22,6 +22,16 @@
     </div>
   </div>
   <div class="col-md-7">
+    {% if reservations %}
+    <h2 class="mb-3">Reserved</h2>
+    <div class="card mb-4">
+      <ul class="list-unstyled mb-0 p-3">
+      {% for reservation in reservations %}
+        <li><a href="{% url 'dealership:car_detail' pk=reservation.car.pk %}">{{ reservation.car }}</a>: Reserved until {{ reservation.end_date|date:"M j, Y" }}</li>
+      {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
     <h2 class="mb-3">Sales</h2>
     {% if sales %}
     <div class="card">

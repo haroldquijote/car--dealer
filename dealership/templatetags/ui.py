@@ -1,12 +1,19 @@
 from django import forms, template
 
 from dealership import formatting
+from dealership.models import Car
 
 register = template.Library()
 register.filter("peso", formatting.peso)
 register.filter("km", formatting.km)
 # expects_localtime converts to Manila time first, as the built-in date filter does.
 register.filter("when", formatting.when, expects_localtime=True)
+
+
+@register.filter
+def car_status(value):
+    """The label for a car status value, for example "Reserved"."""
+    return Car.Status(value).label
 
 
 @register.filter

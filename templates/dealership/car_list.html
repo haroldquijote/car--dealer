@@ -42,9 +42,10 @@
       <div class="car-card-body">
         <div class="car-card-top">
           <h2><a class="stretched-link" href="{% url 'dealership:car_detail' pk=car.pk %}">{{ car.year }} {{ car.make }} {{ car.model }}</a></h2>
-          <span class="status status-{{ car.status }}">{{ car.get_status_display }}</span>
+          <span class="status status-{{ car.shown_status }}">{{ car.shown_status|car_status }}</span>
         </div>
         <p class="car-price">{{ car.price|peso }}</p>
+        {% if car.reserved_until %}<p class="car-meta">Reserved until {{ car.reserved_until|date:"M j, Y" }}</p>{% endif %}
         <p class="car-meta">{{ car.mileage|km }}{% if car.color %} · {{ car.color }}{% endif %}</p>
       </div>
     </li>

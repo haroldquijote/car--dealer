@@ -1,23 +1,37 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.db.models import Count, Q, Sum
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import dateformat
 
 from .access import (
+    agent_is_blocked_from_car,
+    can_extend,
+    can_release,
+    can_see_holder,
     can_see_sale,
     customer_link_check,
     customers_for,
     is_manager,
     manager_required,
     recording_agent,
+    releasable_reservations_for,
     sales_for,
 )
-from .forms import CancelSaleForm, CarForm, CarPhotoFormSet, CustomerForm, SaleForm
-from .models import Car, Customer, Sale
-from .services import cancel_sale, create_sale
+from .forms import (
+    CancelSaleForm,
+    CarForm,
+    CarPhotoFormSet,
+    CustomerForm,
+    ExtendReservationForm,
+    ReserveForm,
+    SaleForm,
+)
+from .models import Car, Customer, Reservation, Sale
+from .services import cancel_sale, create_sale, extend_reservation, release_reservation, reserve_car
 
 
 def healthz(request):
@@ -32,10 +46,11 @@ def healthz(request):
 @login_required
 def dashboard(request):
     counts = {status: 0 for status in Car.Status.values}
-    for row in Car.objects.values("status").annotate(total=Count("id")):
-        counts[row["status"]] = row["total"]
+    shown = Car.objects.with_reservation()
+    for row in shown.values("shown_status").annotate(total=Count("id")).order_by():
+        counts[row["shown_status"]] = row["total"]
     stock_value = (
-        Car.objects.filter(status=Car.Status.AVAILABLE).aggregate(total=Sum("price"))["total"] or 0
+        shown.filter(shown_status=Car.Status.AVAILABLE).aggregate(total=Sum("price"))["total"] or 0
     )
     recent_sales = list(
         sales_for(request.user).active().select_related("car", "customer", "agent")[:5]
@@ -57,7 +72,7 @@ def _mark_customer_links(user, sales):
 
 @login_required
 def car_list(request):
-    cars = Car.objects.prefetch_related("agents", "photos")
+    cars = Car.objects.with_reservation().prefetch_related("agents", "photos")
     query = request.GET.get("q", "").strip()
     status = request.GET.get("status", "").strip()
     if query:
@@ -68,7 +83,8 @@ def car_list(request):
             | Q(color__icontains=query)
         )
     if status in Car.Status.values:
-        cars = cars.filter(status=status)
+        # Filtered on the status people see, so an old Reserved label is not listed as Reserved.
+        cars = cars.filter(shown_status=status)
     return render(
         request,
         "dealership/car_list.html",
@@ -83,7 +99,9 @@ def car_list(request):
 
 @login_required
 def car_detail(request, pk):
-    car = get_object_or_404(Car.objects.prefetch_related("photos", "agents"), pk=pk)
+    car = get_object_or_404(
+        Car.objects.with_reservation().prefetch_related("photos", "agents"), pk=pk
+    )
     photos = list(car.photos.all())
     # Only the sale that counts. A cancelled sale is not shown on the car page.
     sale = car.sales.active().select_related("customer", "agent").first()
@@ -91,9 +109,14 @@ def car_detail(request, pk):
     if sale is not None and not can_see_sale(request.user, sale):
         sale = None
     agent = recording_agent(request.user)
-    can_record_sale = car.status != Car.Status.SOLD and (
-        is_manager(request.user) or (agent is not None and car.agents.filter(pk=agent.pk).exists())
+    assigned = agent is not None and car.agents.filter(pk=agent.pk).exists()
+    # The same rule as the sale form: an agent may not sell a car held for someone else's customer.
+    can_record_sale = car.shown_status != Car.Status.SOLD and (
+        is_manager(request.user) or (assigned and not agent_is_blocked_from_car(agent, car))
     )
+    held = car.reservations.current().select_related("customer", "agent").first()
+    # The holder is shown only where the rules allow it; the dates and the status are for all.
+    holder_visible = held is not None and can_see_holder(request.user, held)
     return render(
         request,
         "dealership/car_detail.html",
@@ -103,7 +126,92 @@ def car_detail(request, pk):
             "primary_photo": photos[0] if photos else None,
             "sale": sale,
             "can_record_sale": can_record_sale,
+            "held": held,
+            "holder_visible": holder_visible,
+            "can_reserve_car": held is None
+            and car.shown_status != Car.Status.SOLD
+            and (is_manager(request.user) or assigned),
+            "can_extend": held is not None and can_extend(request.user),
+            "can_release": held is not None and can_release(request.user, held),
         },
+    )
+
+
+@login_required
+def car_reserve(request, pk):
+    car = get_object_or_404(Car, pk=pk)
+    form = ReserveForm(request.POST or None, car=car, user=request.user)
+    if request.method == "POST" and form.is_valid():
+        try:
+            reservation = reserve_car(
+                car=car,
+                customer=form.cleaned_data["customer"],
+                agent=form.cleaned_data["agent"],
+                user=request.user,
+            )
+        except PermissionDenied as refusal:
+            form.add_error(None, str(refusal))
+        except ValidationError as failure:
+            # Checked again on the locked car, so a hold made since the form was shown is caught.
+            _add_model_errors(form, failure)
+        else:
+            messages.success(
+                request,
+                f"Car reserved until {dateformat.format(reservation.end_date, 'M j, Y')}.",
+            )
+            return redirect("dealership:car_detail", pk=car.pk)
+    return render(request, "dealership/car_reserve.html", {"car": car, "form": form})
+
+
+@login_required
+@manager_required
+def reservation_extend(request, pk):
+    reservation = get_object_or_404(
+        Reservation.objects.select_related("car", "customer", "agent"), pk=pk
+    )
+    form = ExtendReservationForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            extend_reservation(
+                reservation=reservation,
+                end_date=form.cleaned_data["end_date"],
+                user=request.user,
+            )
+        except ValidationError as failure:
+            _add_model_errors(form, failure)
+        else:
+            messages.success(request, "Reservation extended.")
+            return redirect("dealership:car_detail", pk=reservation.car_id)
+    return render(
+        request,
+        "dealership/reservation_extend.html",
+        {"reservation": reservation, "form": form, "current": reservation.is_current},
+    )
+
+
+@login_required
+def reservation_release(request, pk):
+    # An agent sees only its own reservations here; another agent's is "not found".
+    reservation = get_object_or_404(
+        releasable_reservations_for(request.user).select_related("car", "customer", "agent"),
+        pk=pk,
+    )
+    error = ""
+    if request.method == "POST":
+        try:
+            release_reservation(reservation=reservation, user=request.user)
+        except PermissionDenied as refusal:
+            raise Http404 from refusal
+        except ValidationError as failure:
+            error = " ".join(failure.messages)
+            reservation.refresh_from_db()
+        else:
+            messages.success(request, "Reservation released. The car is Available again.")
+            return redirect("dealership:car_detail", pk=reservation.car_id)
+    return render(
+        request,
+        "dealership/reservation_release.html",
+        {"reservation": reservation, "error": error, "current": reservation.is_current},
     )
 
 
@@ -182,6 +290,7 @@ def sale_create(request):
                     agent=agent,
                     sale_price=form.cleaned_data["sale_price"],
                     sold_at=form.cleaned_data["sold_at"],
+                    user=request.user,
                 )
             except ValidationError as failure:
                 # Checked again on the locked car, so a sale made since the form was validated
@@ -291,8 +400,15 @@ def customer_detail(request, pk):
     customer = get_object_or_404(customers_for(request.user).select_related("agent"), pk=pk)
     # An agent sees only the sales it made to this customer.
     sales = sales_for(request.user).filter(customer=customer).select_related("car", "agent")
+    # The holds this customer has now. Only the customer's own page shows them.
+    reservations = (
+        Reservation.objects.current()
+        .filter(customer=customer)
+        .select_related("car")
+        .order_by("end_date")
+    )
     return render(
         request,
         "dealership/customer_detail.html",
-        {"customer": customer, "sales": sales},
+        {"customer": customer, "sales": sales, "reservations": reservations},
     )

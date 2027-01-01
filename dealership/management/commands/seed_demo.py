@@ -10,7 +10,16 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from dealership.models import Agent, Car, CarPhoto, Customer, Manager, Sale
+from dealership.models import (
+    Agent,
+    Car,
+    CarPhoto,
+    Customer,
+    Manager,
+    Reservation,
+    Sale,
+    new_reservation_end_date,
+)
 from dealership.services import create_sale
 
 FIRST_NAMES = [
@@ -136,6 +145,8 @@ class Command(BaseCommand):
         )
 
     def _reset(self):
+        # Reservations point at cars, customers and sales, so they go first.
+        Reservation.objects.all().delete()
         Sale.objects.all().delete()
         for photo in CarPhoto.objects.all():
             photo.image.delete(save=False)
@@ -243,6 +254,16 @@ class Command(BaseCommand):
                 ),
             )
 
-        for car in cars[24:30]:
-            car.status = Car.Status.RESERVED
-            car.save(update_fields=["status"])
+        # Six cars held by a real reservation each, for a customer of an agent assigned to the car.
+        # These have no maker login: seed_demo creates no logins.
+        for car, customer in zip(cars[24:30], customers[:6], strict=True):
+            agent = customer.agent
+            if not car.agents.filter(pk=agent.pk).exists():
+                car.agents.add(agent)
+            Reservation.objects.create(
+                car=car,
+                customer=customer,
+                agent=agent,
+                reserved_at=now,
+                end_date=new_reservation_end_date(),
+            )

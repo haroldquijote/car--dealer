@@ -1,7 +1,7 @@
 from django import forms
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.forms import inlineformset_factory
 
 from .access import (
@@ -9,8 +9,17 @@ from .access import (
     DUPLICATE_MANAGER_MESSAGE,
     is_manager,
     recording_agent,
+    reservations_blocking_agent,
 )
-from .models import Agent, Car, CarPhoto, Customer, Sale, normalize_phone
+from .models import (
+    RESERVED_FOR_OTHER_MESSAGE,
+    Agent,
+    Car,
+    CarPhoto,
+    Customer,
+    Sale,
+    normalize_phone,
+)
 
 
 class CarForm(forms.ModelForm):
@@ -64,21 +73,22 @@ class CarForm(forms.ModelForm):
                 ),
             }
             return
+        # Reserved is not offered: a car is Reserved only while a reservation holds it. A car
+        # with an old Reserved label shows as Available here, so saving other details is fine.
         # A blank choice means a car marked Sold without a sale must be corrected on save,
         # rather than silently taking the first option.
         status.choices = [
             ("", "---------"),
             (Car.Status.AVAILABLE, Car.Status.AVAILABLE.label),
-            (Car.Status.RESERVED, Car.Status.RESERVED.label),
         ]
         status.error_messages = {
             **status.error_messages,
-            "invalid_choice": "Choose Available or Reserved. Only a sale can mark a car as Sold.",
+            "invalid_choice": "Choose Available. Only a sale can mark a car as Sold.",
         }
+        if self.instance.status == Car.Status.RESERVED:
+            self.initial["status"] = Car.Status.AVAILABLE
         if self.instance.status == Car.Status.SOLD:
-            status.help_text = (
-                "This car is marked Sold but has no sale. Choose Available or Reserved."
-            )
+            status.help_text = "This car is marked Sold but has no sale. Choose Available."
 
     def _update_errors(self, errors):
         # When the status field has its own error, the model rule on the same field would
@@ -235,13 +245,78 @@ class SaleCarField(forms.ModelChoiceField):
     """A car is choosable only while it is free, so a car sold after the form was shown
     would read as "not a valid choice". Report that case as sold instead."""
 
+    # Set by SaleForm for an agent login: the agent whose cars this field offers.
+    agent = None
+
     def to_python(self, value):
         try:
             return super().to_python(value)
         except forms.ValidationError:
             if _is_sold_car_id(value):
                 raise forms.ValidationError(SOLD_CAR_MESSAGE, code="sold") from None
+            # Held for someone else's customer, on a car assigned to this agent: say so. Any other
+            # car the agent may not pick keeps the generic refusal.
+            if _is_held_car_for_agent(value, self.agent):
+                raise forms.ValidationError(RESERVED_FOR_OTHER_MESSAGE, code="reserved") from None
             raise
+
+
+def _is_held_car_for_agent(value, agent):
+    text = "" if value is None else str(value)
+    if agent is None or not (text.isdecimal() and len(text) <= 18):
+        return False
+    return (
+        agent.cars.filter(pk=text)
+        .exclude(status=Car.Status.SOLD)
+        .filter(pk__in=reservations_blocking_agent(agent).values("car_id"))
+        .exists()
+    )
+
+
+class ReserveForm(forms.Form):
+    """Hold a car for a customer. An agent's form is fixed to itself; a manager picks an agent
+    assigned to the car."""
+
+    customer = forms.ModelChoiceField(queryset=Customer.objects.none())
+    agent = forms.ModelChoiceField(queryset=Agent.objects.none())
+
+    def __init__(self, *args, car, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        own_agent = recording_agent(user)
+        self.own_agent = own_agent
+        if own_agent is not None:
+            self.fields["customer"].queryset = own_agent.customers.all()
+            agent_field = self.fields["agent"]
+            agent_field.queryset = Agent.objects.filter(pk=own_agent.pk)
+            agent_field.required = False
+            agent_field.widget = forms.HiddenInput()
+            self.initial["agent"] = own_agent.pk
+        elif is_manager(user):
+            self.fields["customer"].queryset = Customer.objects.all()
+            self.fields["agent"].queryset = car.agents.filter(is_active=True)
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.own_agent is not None and not self.errors:
+            cleaned["agent"] = self.own_agent
+        return cleaned
+
+
+class ExtendReservationForm(forms.Form):
+    end_date = forms.DateField(
+        label="New end date",
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+
+
+def _cars_an_agent_may_sell(agent):
+    """The agent's cars that are not sold, and not held for someone who is not its customer."""
+    held_for_others = reservations_blocking_agent(agent).filter(car_id=OuterRef("pk"))
+    return (
+        agent.cars.exclude(status=Car.Status.SOLD)
+        .annotate(held_for_other=Exists(held_for_others))
+        .filter(held_for_other=False)
+    )
 
 
 class SaleForm(forms.ModelForm):
@@ -260,7 +335,6 @@ class SaleForm(forms.ModelForm):
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        free_cars = [Car.Status.AVAILABLE, Car.Status.RESERVED]
         # Set for an agent login: the sale is recorded under that agent, for its own customers and
         # cars. The agent field accepts only that agent, so a form naming another is refused.
         own_agent = recording_agent(user)
@@ -272,10 +346,11 @@ class SaleForm(forms.ModelForm):
             agent_field.required = False
             agent_field.widget = forms.HiddenInput()
             self.initial["agent"] = own_agent.pk
-            self.fields["car"].queryset = own_agent.cars.filter(status__in=free_cars)
+            self.fields["car"].queryset = _cars_an_agent_may_sell(own_agent)
+            self.fields["car"].agent = own_agent
             self.fields["customer"].queryset = own_agent.customers.all()
         elif is_manager(user):
-            self.fields["car"].queryset = Car.objects.filter(status__in=free_cars)
+            self.fields["car"].queryset = Car.objects.exclude(status=Car.Status.SOLD)
             self.fields["agent"].queryset = Agent.objects.filter(is_active=True)
         else:
             # No role, no choices. The middleware stops this login first; this is a second layer.

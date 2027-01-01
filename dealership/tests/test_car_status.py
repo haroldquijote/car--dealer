@@ -17,7 +17,8 @@ from .helpers import TempMediaMixin, formset_management, make_image, make_login
 
 SOLD_WITH_NO_SALE_MESSAGE = "Only recording a sale can mark a car as Sold"
 SALE_LOCKS_STATUS_MESSAGE = "This car has a sale, so its status must stay Sold."
-SOLD_CHOICE_MESSAGE = "Choose Available or Reserved"
+SOLD_CHOICE_MESSAGE = "Choose Available"
+RESERVED_BY_HAND_MESSAGE = "A car is Reserved only while a reservation holds it."
 STALE_PAGE_MESSAGE = "This car has been sold, so its status stays Sold."
 STALE_PHOTO_SENTENCE = "Any new photos must be chosen again before saving."
 
@@ -94,13 +95,11 @@ class CarStatusRuleTests(CarStatusBase):
         self.car.status = Car.Status.SOLD
         self.assertStatusError(self.car, SOLD_WITH_NO_SALE_MESSAGE)
 
-    def test_car_with_sale_cannot_be_set_available_or_reserved(self):
+    def test_car_with_sale_cannot_be_set_available(self):
         self.sell()
         car = Car.objects.get(pk=self.car.pk)
-        for status in [Car.Status.AVAILABLE, Car.Status.RESERVED]:
-            with self.subTest(status=status):
-                car.status = status
-                self.assertStatusError(car, SALE_LOCKS_STATUS_MESSAGE)
+        car.status = Car.Status.AVAILABLE
+        self.assertStatusError(car, SALE_LOCKS_STATUS_MESSAGE)
 
     def test_car_with_sale_can_change_other_details_and_stay_sold(self):
         self.sell()
@@ -112,17 +111,13 @@ class CarStatusRuleTests(CarStatusBase):
     def test_sold_car_without_sale_can_be_corrected(self):
         self.set_status(Car.Status.SOLD)
         car = Car.objects.get(pk=self.car.pk)
-        for status in [Car.Status.AVAILABLE, Car.Status.RESERVED]:
-            with self.subTest(status=status):
-                car.status = status
-                self.assertNoStatusError(car)
+        car.status = Car.Status.AVAILABLE
+        self.assertNoStatusError(car)
 
-    def test_available_and_reserved_can_switch_freely(self):
+    def test_reserved_cannot_be_set_by_hand(self):
         car = Car.objects.get(pk=self.car.pk)
-        for status in [Car.Status.RESERVED, Car.Status.AVAILABLE, Car.Status.RESERVED]:
-            with self.subTest(status=status):
-                car.status = status
-                self.assertNoStatusError(car)
+        car.status = Car.Status.RESERVED
+        self.assertStatusError(car, RESERVED_BY_HAND_MESSAGE)
 
     def test_recording_sale_marks_reserved_car_sold(self):
         self.set_status(Car.Status.RESERVED)
@@ -136,12 +131,12 @@ class CarStatusFormTests(CarStatusBase):
     def status_values(self, form):
         return [value for value, _label in form.fields["status"].choices if value]
 
-    def test_unsold_car_form_offers_only_available_and_reserved(self):
+    def test_unsold_car_form_offers_only_available(self):
         form = CarForm(instance=self.car)
-        self.assertEqual(self.status_values(form), ["available", "reserved"])
+        self.assertEqual(self.status_values(form), ["available"])
 
-    def test_new_car_form_does_not_offer_sold(self):
-        self.assertEqual(self.status_values(CarForm()), ["available", "reserved"])
+    def test_new_car_form_does_not_offer_sold_or_reserved(self):
+        self.assertEqual(self.status_values(CarForm()), ["available"])
 
     def test_new_car_cannot_be_posted_as_sold(self):
         form = CarForm(
@@ -193,7 +188,7 @@ class CarStatusFormTests(CarStatusBase):
     def test_sold_car_without_sale_form_has_no_preselected_status(self):
         self.set_status(Car.Status.SOLD)
         form = CarForm(instance=self.car)
-        self.assertEqual(self.status_values(form), ["available", "reserved"])
+        self.assertEqual(self.status_values(form), ["available"])
         self.assertNotIn("selected", str(form["status"]))
 
     def test_sold_car_without_sale_must_be_corrected_on_save(self):
@@ -202,13 +197,18 @@ class CarStatusFormTests(CarStatusBase):
         self.assertFalse(form.is_valid())
         self.assertIn("status", form.errors)
 
-    def test_sold_car_without_sale_can_be_set_reserved(self):
+    def test_sold_car_without_sale_can_be_set_available(self):
         self.set_status(Car.Status.SOLD)
-        form = CarForm(self.car_data(status="reserved"), instance=self.car)
+        form = CarForm(self.car_data(status="available"), instance=self.car)
         self.assertTrue(form.is_valid(), form.errors)
         form.save()
         self.car.refresh_from_db()
-        self.assertEqual(self.car.status, Car.Status.RESERVED)
+        self.assertEqual(self.car.status, Car.Status.AVAILABLE)
+
+    def test_reserved_cannot_be_posted_on_the_car_form(self):
+        form = CarForm(self.car_data(status="reserved"), instance=self.car)
+        self.assertFalse(form.is_valid())
+        self.assertIn("status", form.errors)
 
     def test_sold_car_without_sale_cannot_be_posted_as_sold(self):
         self.set_status(Car.Status.SOLD)
@@ -281,22 +281,25 @@ class CarStatusViewTests(TempMediaMixin, CarStatusBase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, 'value="available" selected')
         self.assertNotContains(response, 'value="reserved" selected')
-        data = self.car_data(status="reserved")
+        data = self.car_data(status="available")
         data.update(formset_management("photos", total=0))
         response = self.client.post(self.edit_url, data)
         self.assertRedirects(response, reverse("dealership:car_detail", args=[self.car.pk]))
         self.car.refresh_from_db()
-        self.assertEqual(self.car.status, Car.Status.RESERVED)
+        self.assertEqual(self.car.status, Car.Status.AVAILABLE)
 
-    def test_staff_can_switch_between_available_and_reserved(self):
-        for status in ["reserved", "available"]:
-            with self.subTest(status=status):
-                data = self.car_data(status=status)
-                data.update(formset_management("photos", total=0))
-                response = self.client.post(self.edit_url, data)
-                self.assertEqual(response.status_code, 302)
-                self.car.refresh_from_db()
-                self.assertEqual(self.car.status, status)
+    def test_staff_cannot_post_reserved_but_can_set_available(self):
+        data = self.car_data(status="reserved")
+        data.update(formset_management("photos", total=0))
+        response = self.client.post(self.edit_url, data)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("status", response.context["form"].errors)
+        data = self.car_data(status="available")
+        data.update(formset_management("photos", total=0))
+        response = self.client.post(self.edit_url, data)
+        self.assertEqual(response.status_code, 302)
+        self.car.refresh_from_db()
+        self.assertEqual(self.car.status, Car.Status.AVAILABLE)
 
 
 class CarStatusAdminTests(CarStatusBase):
@@ -350,10 +353,10 @@ class CarStatusAdminTests(CarStatusBase):
 
     def test_admin_corrects_sold_car_without_sale(self):
         self.set_status(Car.Status.SOLD)
-        response = self.client.post(self.url, self.admin_data(status="reserved"))
+        response = self.client.post(self.url, self.admin_data(status="available"))
         self.assertEqual(response.status_code, 302)
         self.car.refresh_from_db()
-        self.assertEqual(self.car.status, Car.Status.RESERVED)
+        self.assertEqual(self.car.status, Car.Status.AVAILABLE)
 
 
 class CarStatusErrorTests(CarStatusBase):
@@ -444,7 +447,7 @@ class CarRowLockTests(TransactionTestCase):
             "price": "1350000.00",
             "color": "",
             "mileage": "0",
-            "status": "reserved",
+            "status": "available",
             "description": "",
             "agents": [str(self.agent.pk)],
             **formset_management("photos", total=0),
@@ -491,7 +494,7 @@ class CarRowLockTests(TransactionTestCase):
             "price": "1350000.00",
             "color": "",
             "mileage": "0",
-            "status": "reserved",
+            "status": "available",
             "description": "",
             "agents": [str(self.agent.pk)],
             **formset_management("photos", total=0),
@@ -552,3 +555,13 @@ class SaleLockOrderTests(TestCase):
             i for i, text in enumerate(sql) if text.startswith('INSERT INTO "dealership_sale"')
         )
         self.assertLess(lock, insert)
+
+
+class CarStatusMessageTests(CarStatusBase):
+    def test_sold_without_sale_message_offers_only_available(self):
+        self.car.status = Car.Status.SOLD
+        with self.assertRaises(ValidationError) as error:
+            self.car.full_clean()
+        message = error.exception.message_dict["status"][0]
+        self.assertIn("Choose Available.", message)
+        self.assertNotIn("Reserved", message)

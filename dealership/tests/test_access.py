@@ -13,8 +13,8 @@ from django.urls import URLResolver, reverse
 
 from dealership.access import is_manager
 from dealership.forms import CustomerForm, SaleForm
-from dealership.models import Agent, Car, CarPhoto, Customer, Manager, Sale
-from dealership.services import create_sale
+from dealership.models import Agent, Car, CarPhoto, Customer, Manager, Reservation, Sale
+from dealership.services import create_sale, reserve_car
 
 from .helpers import TempMediaMixin, make_image, make_login
 
@@ -42,6 +42,9 @@ PAGES = {
     "customers/new/": (None, (200, 200, 403)),
     "customers/<int:pk>/": ("customer", (200, 200, 403)),
     "customers/<int:pk>/edit/": ("customer", (200, 200, 403)),
+    "cars/<int:pk>/reserve/": ("car", (200, 200, 403)),
+    "reservations/<int:pk>/extend/": ("reservation", (403, 200, 403)),
+    "reservations/<int:pk>/release/": ("reservation", (200, 200, 403)),
     "reports/": (None, (403, 200, 403)),
     "media/<path:path>": ("photo", (200, 200, 403)),
 }
@@ -95,6 +98,8 @@ class StaffFixtureMixin(TempMediaMixin):
         self.car_sold_ana.agents.add(self.ana)
         self.car_sold_ben = self.make_car("JTDB0000000000704")
         self.car_sold_ben.agents.add(self.ben)
+        self.car_held = self.make_car("JTDB0000000000705")
+        self.car_held.agents.add(self.ana)
 
         self.ana_sale = create_sale(
             car=self.car_sold_ana,
@@ -110,6 +115,13 @@ class StaffFixtureMixin(TempMediaMixin):
         )
         self.photo = CarPhoto.objects.create(
             car=self.car_ana, image=make_image("front.jpg"), is_primary=True
+        )
+        # Made by the manager, so Ana's login can still be deleted in the login tests below.
+        self.ana_reservation = reserve_car(
+            car=self.car_held,
+            customer=self.ana_customer,
+            agent=self.ana,
+            user=self.manager_user,
         )
 
     def make_car(self, vin):
@@ -132,6 +144,7 @@ class RoleTableTests(StaffFixtureMixin, TestCase):
             "sale": self.ana_sale.pk,
             "customer": self.ana_customer.pk,
             "photo": self.photo.image.name,
+            "reservation": self.ana_reservation.pk,
         }[kind]
 
     def url_for(self, route, kind):
@@ -372,7 +385,8 @@ class AgentWriteRulesTests(StaffFixtureMixin, TestCase):
         self.assertIsInstance(form, SaleForm)
         self.assertIsInstance(form.fields["agent"].widget, forms.HiddenInput)
         self.assertEqual(list(form.fields["agent"].queryset), [self.ana])
-        self.assertEqual(list(form.fields["car"].queryset), [self.car_ana])
+        # Held for Ana's own customer, so Ana may sell it to them.
+        self.assertEqual(set(form.fields["car"].queryset), {self.car_ana, self.car_held})
         self.assertEqual(list(form.fields["customer"].queryset), [self.ana_customer])
 
     def sale_data(self, **overrides):
@@ -559,6 +573,15 @@ class NoRoleWritesTests(StaffFixtureMixin, TestCase):
                 {"reason": "Changed mind"},
             ),
             (
+                reverse("dealership:car_reserve", args=[self.car_ana.pk]),
+                {"customer": str(self.ana_customer.pk), "agent": str(self.ana.pk)},
+            ),
+            (
+                reverse("dealership:reservation_extend", args=[self.ana_reservation.pk]),
+                {"end_date": "2027-06-01"},
+            ),
+            (reverse("dealership:reservation_release", args=[self.ana_reservation.pk]), {}),
+            (
                 reverse("password_change"),
                 {
                     "old_password": PASSWORD,
@@ -577,6 +600,9 @@ class NoRoleWritesTests(StaffFixtureMixin, TestCase):
         self.assertEqual(self.ana_customer.name, "Carlo Ramos")
         self.ana_sale.refresh_from_db()
         self.assertFalse(self.ana_sale.is_cancelled)
+        self.ana_reservation.refresh_from_db()
+        self.assertIsNone(self.ana_reservation.ended_at)
+        self.assertEqual(Reservation.objects.count(), 1)
         self.no_role.refresh_from_db()
         self.assertTrue(self.no_role.check_password(PASSWORD))
 

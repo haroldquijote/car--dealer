@@ -1,12 +1,35 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
-from django.db.models import Q
+from django.db.models import Case, OuterRef, Q, Subquery, Value, When
 from django.utils import timezone
+
+# Reservations hold a car for this many days, counting the day it was reserved as day 0.
+RESERVATION_DAYS = 7
+RESERVED_FOR_OTHER_MESSAGE = "This car is reserved for another customer."
+
+
+def dealership_today():
+    """Today's date in the dealership's time zone (Manila). Reservations are read against it."""
+    return timezone.localdate(timezone=ZoneInfo(settings.TIME_ZONE))
+
+
+def new_reservation_end_date():
+    """The last day a new reservation holds the car: RESERVATION_DAYS after today."""
+    return dealership_today() + timedelta(days=RESERVATION_DAYS)
+
+
+def lapse_moment(end_date):
+    """When a hold whose last day is `end_date` stops: 12:00 AM the day after, in Manila."""
+    return datetime.combine(
+        end_date + timedelta(days=1), time.min, tzinfo=ZoneInfo(settings.TIME_ZONE)
+    )
 
 
 class Manager(models.Model):
@@ -122,6 +145,28 @@ class Customer(models.Model):
         return self.name
 
 
+class CarQuerySet(models.QuerySet):
+    def with_reservation(self):
+        """Each car, with two values that come from the one rule for Reserved.
+
+        `reserved_until`: the last day of its current reservation, or None.
+        `shown_status`: Sold when it is sold; Reserved while a current reservation holds it;
+        otherwise Available. The stored status is not used for Reserved, so an old hand-set
+        Reserved label shows as Available.
+        """
+        current = Reservation.objects.current().filter(car_id=OuterRef("pk"))
+        return self.annotate(
+            reserved_until=Subquery(current.values("end_date")[:1]),
+        ).annotate(
+            shown_status=Case(
+                When(status=Car.Status.SOLD, then=Value(Car.Status.SOLD)),
+                When(reserved_until__isnull=False, then=Value(Car.Status.RESERVED)),
+                default=Value(Car.Status.AVAILABLE),
+                output_field=models.CharField(),
+            ),
+        )
+
+
 class Car(models.Model):
     class Status(models.TextChoices):
         AVAILABLE = "available", "Available"
@@ -144,6 +189,8 @@ class Car(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     agents = models.ManyToManyField(Agent, related_name="cars", blank=True)
 
+    objects = CarQuerySet.as_manager()
+
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["status"])]
@@ -155,16 +202,21 @@ class Car(models.Model):
         return f"{self.year} {self.make} {self.model} ({self.vin})"
 
     def clean(self):
+        # Reserved is never set by hand. A hold on the car shows it as Reserved.
+        if self.status == Car.Status.RESERVED:
+            raise ValidationError(
+                {
+                    "status": "A car is Reserved only while a reservation holds it. "
+                    "Reserve it from the car page."
+                }
+            )
         # A car is Sold exactly when it has a sale that counts. Check the sales, not the status.
         has_sale = self.pk is not None and Sale.objects.active().filter(car_id=self.pk).exists()
         if has_sale and self.status != Car.Status.SOLD:
             raise ValidationError({"status": "This car has a sale, so its status must stay Sold."})
         if not has_sale and self.status == Car.Status.SOLD:
             raise ValidationError(
-                {
-                    "status": "Only recording a sale can mark a car as Sold. "
-                    "Choose Available or Reserved."
-                }
+                {"status": "Only recording a sale can mark a car as Sold. Choose Available."}
             )
 
 
@@ -330,6 +382,17 @@ class Sale(models.Model):
             )
         return CustomerAgentOutcome(CustomerAgentOutcome.RETURNS, previous)
 
+    def _held_for_someone_else(self):
+        """True when a current reservation of this car is for another customer."""
+        if self.customer_id is None:
+            return False
+        return (
+            Reservation.objects.current()
+            .filter(car_id=self.car_id)
+            .exclude(customer_id=self.customer_id)
+            .exists()
+        )
+
     def clean(self):
         errors = {}
         # Applies to new and edited sales alike.
@@ -339,6 +402,8 @@ class Sale(models.Model):
         if self._state.adding and self.car_id:
             if self.car.status == Car.Status.SOLD:
                 errors["car"] = "This car is already marked as sold."
+            elif self._held_for_someone_else():
+                errors["car"] = RESERVED_FOR_OTHER_MESSAGE
             if (
                 self.agent_id
                 and not Agent.objects.filter(pk=self.agent_id, is_active=True).exists()
@@ -349,10 +414,15 @@ class Sale(models.Model):
         if errors:
             raise ValidationError(errors)
 
+    # The login that recorded this sale. Set by the sale view and the admin; None for code with no
+    # login, such as seed_demo. Only a hold this sale ends records it (as Reservation.ended_by).
+    recorded_by = None
+
     def save(self, *args, **kwargs):
         with transaction.atomic():
             is_new = self._state.adding
             car = self.car
+            held = None
             if is_new:
                 # Lock order: the car row, then the customer row, then the sale insert. The insert
                 # takes a share lock on both rows, so the locks must come first. The car edit and
@@ -362,6 +432,17 @@ class Sale(models.Model):
                 if car.status == Car.Status.SOLD and not self.is_cancelled:
                     raise ValidationError({"car": "This car is already marked as sold."})
                 customer = Customer.objects.select_for_update().get(pk=self.customer_id)
+                if not self.is_cancelled:
+                    # Under the car lock: a hold that has lapsed is closed as expired, and a hold
+                    # for someone else refuses the sale. A hold for this customer ends by the sale.
+                    close_lapsed_reservations(car)
+                    held = (
+                        Reservation.objects.select_for_update()
+                        .filter(car_id=car.pk, ended_at__isnull=True)
+                        .first()
+                    )
+                    if held is not None and held.customer_id != self.customer_id:
+                        raise ValidationError({"car": RESERVED_FOR_OTHER_MESSAGE})
                 # Remember the customer's agent from before this sale, including "no agent".
                 self.previous_agent_id = customer.agent_id
                 self.previous_agent_recorded = True
@@ -386,6 +467,13 @@ class Sale(models.Model):
                     car.status = Car.Status.SOLD
                     car.save(update_fields=["status"])
                 self.car.status = Car.Status.SOLD
+            if held is not None and held.customer_id == self.customer_id:
+                # The reserved customer bought the car: the hold ends, kept as history.
+                held.ended_at = timezone.now()
+                held.ended_how = Reservation.EndedHow.SOLD
+                held.ended_sale = self
+                held.ended_by = self.recorded_by
+                held.save(update_fields=["ended_at", "ended_how", "ended_sale", "ended_by"])
             if is_new:
                 self.customer = customer
                 if customer.agent_id != self.agent_id:
@@ -395,6 +483,126 @@ class Sale(models.Model):
     def _customer_changed(self):
         stored = Sale.objects.filter(pk=self.pk).values_list("customer_id", flat=True).first()
         return stored is not None and stored != self.customer_id
+
+
+class ReservationQuerySet(models.QuerySet):
+    def current(self, today=None):
+        """Reservations that hold their car now: not ended, and the last day not yet past.
+
+        This is the one definition of "current". Pages, the report extract and the sale rule
+        all use it, and never the stored Reserved label.
+        """
+        today = today or dealership_today()
+        return self.filter(ended_at__isnull=True, end_date__gte=today)
+
+
+class Reservation(models.Model):
+    """A car held for one customer. Never deleted: when it ends, it stays as history."""
+
+    class EndedHow(models.TextChoices):
+        RELEASED = "released", "Released"
+        SOLD = "sold", "Sold"
+        EXPIRED = "expired", "Expired"
+
+    car = models.ForeignKey(Car, on_delete=models.PROTECT, related_name="reservations")
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="reservations")
+    # The agent the hold is under: the agent's own name, or the agent a manager chose.
+    agent = models.ForeignKey(Agent, on_delete=models.PROTECT, related_name="reservations")
+    # The login that made the hold. Empty only for demo data from seed_demo, which makes no logins.
+    made_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="reservations_made",
+    )
+    reserved_at = models.DateTimeField(default=timezone.now)
+    # The last day the car is held, in the dealership's time zone. Extending changes it.
+    end_date = models.DateField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+    # Blank while open. Expired means the end date passed and nobody ended it.
+    ended_how = models.CharField(max_length=10, choices=EndedHow.choices, blank=True, default="")
+    # The login that released it, or that recorded the sale. Empty when it expired.
+    ended_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="reservations_ended",
+    )
+    # Set when the car was sold to the customer.
+    ended_sale = models.ForeignKey(
+        Sale,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="ended_reservations",
+    )
+
+    objects = ReservationQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["-reserved_at", "-id"]
+        constraints = [
+            # At most one open hold per car. The partial index can only say "not ended".
+            models.UniqueConstraint(
+                fields=["car"],
+                condition=Q(ended_at__isnull=True),
+                name="one_open_reservation_per_car",
+            ),
+            # The ended fields agree: open, or ended one way with the right record.
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        ended_at__isnull=True,
+                        ended_how="",
+                        ended_by__isnull=True,
+                        ended_sale__isnull=True,
+                    )
+                    | Q(
+                        ended_at__isnull=False,
+                        ended_how="released",
+                        ended_by__isnull=False,
+                        ended_sale__isnull=True,
+                    )
+                    | Q(
+                        ended_at__isnull=False,
+                        ended_how="sold",
+                        ended_sale__isnull=False,
+                    )
+                    | Q(
+                        ended_at__isnull=False,
+                        ended_how="expired",
+                        ended_by__isnull=True,
+                        ended_sale__isnull=True,
+                    )
+                ),
+                name="reservation_end_is_consistent",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.car} held for {self.customer} until {self.end_date}"
+
+    @property
+    def is_current(self):
+        """The same rule as Reservation.objects.current(), for one reservation."""
+        return self.ended_at is None and self.end_date >= dealership_today()
+
+
+def close_lapsed_reservations(car):
+    """Close each open hold on `car` whose last day has passed, as expired, at the moment it lapsed.
+
+    Called under the car lock, before a car is reserved or sold. The end is recorded with no
+    person, as expired (not as released or sold).
+    """
+    lapsed = Reservation.objects.select_for_update().filter(
+        car_id=car.pk, ended_at__isnull=True, end_date__lt=dealership_today()
+    )
+    for reservation in lapsed:
+        reservation.ended_at = lapse_moment(reservation.end_date)
+        reservation.ended_how = Reservation.EndedHow.EXPIRED
+        reservation.save(update_fields=["ended_at", "ended_how"])
 
 
 class FailedLogin(models.Model):

@@ -21,7 +21,7 @@ from django.shortcuts import render
 from django.urls import Resolver404, resolve
 from django.utils import timezone
 
-from .models import Agent, Customer, FailedLogin, Sale
+from .models import Agent, Customer, FailedLogin, Reservation, Sale
 
 MANAGERS_GROUP = "Managers"
 
@@ -108,6 +108,75 @@ def recording_agent(user):
     if is_manager(user):
         return None
     return agent_for(user)
+
+
+# Reservations. README.md ("Staff logins and roles" and "Reservations") has the rules; each
+# function below is one row of it.
+
+
+def can_reserve(user, car, customer, agent):
+    """Whether this login may hold `car` for `customer` under `agent`.
+
+    A manager: any customer, under an active agent assigned to the car. An agent: only under its
+    own name, for its own customer, for a car assigned to it. No role: never.
+    """
+    if is_manager(user):
+        return agent.is_active and car.agents.filter(pk=agent.pk).exists()
+    own = agent_for(user)
+    return (
+        own is not None
+        and agent.pk == own.pk
+        and customer.agent_id == own.pk
+        and car.agents.filter(pk=own.pk).exists()
+    )
+
+
+def reservations_blocking_agent(agent):
+    """The open reservations that stop `agent` from selling a car: held for a customer that is
+    not its own. Used by the sale form, and by the car page to decide whether to offer a sale."""
+    return Reservation.objects.current().exclude(customer_id__in=agent.customers.values("pk"))
+
+
+def agent_is_blocked_from_car(agent, car):
+    """Whether `car` is held for someone else's customer, so `agent` may not sell it now."""
+    return reservations_blocking_agent(agent).filter(car_id=car.pk).exists()
+
+
+def can_extend(user):
+    """Only a manager extends a reservation."""
+    return is_manager(user)
+
+
+def can_release(user, reservation):
+    """A manager releases any reservation. An agent releases only one under its own name."""
+    if is_manager(user):
+        return True
+    own = agent_for(user)
+    return own is not None and reservation.agent_id == own.pk
+
+
+def releasable_reservations_for(user):
+    """The reservations this login may open the release page for. Others are "not found"."""
+    if is_manager(user):
+        return Reservation.objects.all()
+    own = agent_for(user)
+    if own is None:
+        return Reservation.objects.none()
+    return Reservation.objects.filter(agent=own)
+
+
+def can_see_holder(user, reservation):
+    """Whether this login may see who a reservation is for, and under whose name.
+
+    A manager always. An agent only when the reservation is under its own name, or the customer
+    is its own. Another agent's customer is never shown to an agent.
+    """
+    if is_manager(user):
+        return True
+    own = agent_for(user)
+    return own is not None and (
+        reservation.agent_id == own.pk or reservation.customer.agent_id == own.pk
+    )
 
 
 def staff_context(request):

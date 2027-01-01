@@ -79,10 +79,11 @@ def extract():
                 "id", "car_id", "customer_id", "agent_id", "sale_price", "sold_at"
             )
         ]
+        # The status people see: Reserved from a current reservation, never the stored label.
         cars = list(
-            Car.objects.order_by("id").values_list(
-                "id", "vin", "make", "model", "year", "color", "price", "status"
-            )
+            Car.objects.with_reservation()
+            .order_by("id")
+            .values_list("id", "vin", "make", "model", "year", "color", "price", "shown_status")
         )
         totals = active_sales.aggregate(revenue=Sum("sale_price"))
         return {
