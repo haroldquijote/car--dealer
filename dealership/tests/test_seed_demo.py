@@ -9,7 +9,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from PIL import Image
 
 from dealership.management.commands.seed_demo import CAR_MODELS, DEMO_PHOTOS
-from dealership.models import Agent, Car, CarPhoto, Customer, Manager, Sale
+from dealership.models import Agent, Car, CarPhoto, Customer, Manager, Reservation, Sale
 
 
 def demo_counts():
@@ -41,9 +41,13 @@ class SeedDemoTests(TestCase):
         call_command("seed_demo", stdout=StringIO())
         first = demo_counts()
         self.assertEqual(first, (2, 6, 24, 36, 36, 24))
-        self.assertEqual(Car.objects.filter(status=Car.Status.SOLD).count(), 24)
-        self.assertEqual(Car.objects.filter(status=Car.Status.RESERVED).count(), 6)
-        self.assertEqual(Car.objects.filter(status=Car.Status.AVAILABLE).count(), 6)
+        # Reserved comes from six real reservations, not from a stored label.
+        shown = Car.objects.with_reservation()
+        self.assertEqual(shown.filter(shown_status=Car.Status.SOLD).count(), 24)
+        self.assertEqual(shown.filter(shown_status=Car.Status.RESERVED).count(), 6)
+        self.assertEqual(shown.filter(shown_status=Car.Status.AVAILABLE).count(), 6)
+        self.assertEqual(Reservation.objects.count(), 6)
+        self.assertEqual(Reservation.objects.current().count(), 6)
         for sale in Sale.objects.select_related("car", "customer", "agent"):
             self.assertIn(sale.agent, sale.car.agents.all())
             self.assertEqual(sale.customer.agent, sale.agent)
@@ -82,6 +86,7 @@ class SeedDemoTests(TestCase):
         first = demo_counts()
         call_command("seed_demo", "--reset", stdout=StringIO())
         self.assertEqual(demo_counts(), first)
+        self.assertEqual(Reservation.objects.current().count(), 6)
 
 
 class DemoPhotoFilesTests(SimpleTestCase):

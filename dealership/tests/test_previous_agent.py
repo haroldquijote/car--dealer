@@ -366,8 +366,9 @@ class CancelSaleLockOrderTests(AgentFixtureMixin, TestCase):
     def test_recording_a_sale_takes_the_car_lock_then_the_customer_lock(self):
         locks = record_row_locks(self)
         self.sell()
-        # The car is locked in create_sale and again in save; the customer comes last.
-        self.assertEqual(locks, ["Car", "Car", "Customer"])
+        # The car is locked in create_sale and again in save, then the customer, then the car's
+        # holds (checked and closed under the car lock).
+        self.assertEqual(locks, ["Car", "Car", "Customer", "Reservation", "Reservation"])
 
 
 class CancelledSaleAdminLockTests(AgentFixtureMixin, TestCase):

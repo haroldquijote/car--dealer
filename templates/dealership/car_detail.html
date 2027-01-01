@@ -9,6 +9,9 @@
     {% if can_record_sale %}
       <a class="btn btn-primary" href="{% url 'dealership:sale_create' %}?car={{ car.pk }}">Record sale</a>
     {% endif %}
+    {% if can_reserve_car %}
+      <a class="btn btn-outline-primary" href="{% url 'dealership:car_reserve' pk=car.pk %}">Reserve</a>
+    {% endif %}
     {% if is_manager %}<a class="btn btn-outline-primary" href="{% url 'dealership:car_edit' pk=car.pk %}">Edit</a>{% endif %}
   </div>
 </div>
@@ -39,7 +42,7 @@
       <tbody>
         <tr><th>VIN</th><td><code>{{ car.vin }}</code></td></tr>
         <tr><th>Price</th><td>{{ car.price|peso }}</td></tr>
-        <tr><th>Status</th><td><span class="status status-{{ car.status }}">{{ car.get_status_display }}</span></td></tr>
+        <tr><th>Status</th><td><span class="status status-{{ car.shown_status }}">{{ car.shown_status|car_status }}</span></td></tr>
         <tr><th>Color</th><td>{{ car.color|default:"—" }}</td></tr>
         <tr><th>Mileage</th><td>{{ car.mileage|km }}</td></tr>
         <tr><th>Agents</th><td>{% for agent in car.agents.all %}{{ agent }}{% if not forloop.last %}, {% endif %}{% empty %}None assigned{% endfor %}</td></tr>
@@ -47,6 +50,15 @@
       </tbody>
     </table>
     </div>
+    {% if held %}
+      <div class="alert alert-warning" id="reservation">
+        <p class="mb-2">Reserved until {{ held.end_date|date:"M j, Y" }}.{% if holder_visible %} For <strong>{{ held.customer.name }}</strong>, under {{ held.agent.name }}.{% endif %}</p>
+        <div class="no-print d-flex flex-wrap gap-2">
+          {% if can_extend %}<a class="btn btn-sm btn-outline-primary" href="{% url 'dealership:reservation_extend' pk=held.pk %}">Extend</a>{% endif %}
+          {% if can_release %}<a class="btn btn-sm btn-outline-primary" href="{% url 'dealership:reservation_release' pk=held.pk %}">Release</a>{% endif %}
+        </div>
+      </div>
+    {% endif %}
     {% if sale %}
       <div class="alert alert-secondary">
         Sold to {{ sale.customer.name }} by {{ sale.agent.name }} on {{ sale.sold_at|when }} for {{ sale.sale_price|peso }}.

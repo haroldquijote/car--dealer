@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from dealership.forms import CarForm, CarPhotoFormSet, SaleForm
 from dealership.models import Agent, Car, CarPhoto, Customer, Manager, Sale
-from dealership.services import create_sale
+from dealership.services import create_sale, reserve_car
 
 from .helpers import TempMediaMixin, formset_management, make_image, make_login
 
@@ -82,14 +82,15 @@ class LoginRequiredTests(DealershipViewTestCase):
 
 class DashboardViewTests(DealershipViewTestCase):
     def test_dashboard_shows_counts_stock_value_and_recent_sales(self):
-        Car.objects.create(
+        held = Car.objects.create(
             vin="JTDB0000000000302",
             make="Honda",
             model="Civic",
             year=2023,
             price=Decimal("900000.00"),
-            status=Car.Status.RESERVED,
         )
+        held.agents.add(self.agent)
+        reserve_car(car=held, customer=self.customer, agent=self.agent, user=self.user)
         sold_car = Car.objects.create(
             vin="JTDB0000000000303",
             make="Mazda",
@@ -155,8 +156,7 @@ class CarListViewTests(DealershipViewTestCase):
         self.assertNotContains(response, "Corolla")
 
     def test_status_filter(self):
-        self.car.status = Car.Status.RESERVED
-        self.car.save(update_fields=["status"])
+        reserve_car(car=self.car, customer=self.customer, agent=self.agent, user=self.user)
         response = self.client.get(reverse("dealership:car_list"), {"status": "reserved"})
         self.assertEqual(response.context["status"], "reserved")
         self.assertContains(response, "Corolla")
@@ -230,7 +230,7 @@ class CarEditViewTests(DealershipViewTestCase):
             make="Toyota",
             model="Corolla Altis",
             price="1400000.00",
-            status="reserved",
+            status="available",
         )
         data.update(formset_management("photos", total=0))
         response = self.client.post(reverse("dealership:car_edit", args=[self.car.pk]), data)
@@ -238,7 +238,7 @@ class CarEditViewTests(DealershipViewTestCase):
         self.car.refresh_from_db()
         self.assertEqual(self.car.model, "Corolla Altis")
         self.assertEqual(self.car.price, Decimal("1400000.00"))
-        self.assertEqual(self.car.status, Car.Status.RESERVED)
+        self.assertEqual(self.car.status, Car.Status.AVAILABLE)
 
     def test_edit_missing_car_returns_404(self):
         response = self.client.get(reverse("dealership:car_edit", args=[9999]))

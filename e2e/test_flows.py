@@ -154,6 +154,44 @@ class BrowserFlowTests(BrowserTestCase):
         expect(self.page.get_by_text("Sold", exact=True).first).to_be_visible()
         expect(self.page.get_by_role("link", name="Record sale")).to_have_count(0)
 
+    def test_reserve_extend_and_release_a_car(self):
+        customer = self.add_customer()
+        car_url, agent = self.add_car()
+        self.page.goto(car_url)
+        self.page.get_by_role("link", name="Reserve", exact=True).click()
+        self.page.select_option("#id_customer", label=customer)
+        self.page.select_option("#id_agent", label=agent)
+        self.page.get_by_role("button", name="Reserve car").click()
+        expect(self.page.get_by_text("Car reserved until")).to_be_visible()
+        expect(self.page.get_by_text(customer).first).to_be_visible()
+        self.page.get_by_role("link", name="Extend", exact=True).click()
+        self.page.fill("#id_end_date", "2099-12-31")
+        self.page.get_by_role("button", name="Save new date").click()
+        expect(self.page.get_by_text("Dec 31, 2099").first).to_be_visible()
+        self.page.get_by_role("link", name="Release", exact=True).click()
+        self.page.get_by_role("button", name="Release car").click()
+        expect(self.page.get_by_text("Reservation released")).to_be_visible()
+        expect(self.page.get_by_text("Reserved until")).to_have_count(0)
+
+    def test_a_reserved_car_cannot_be_sold_to_another_customer(self):
+        holder = self.add_customer()
+        other = self.add_customer()
+        car_url, agent = self.add_car()
+        self.page.goto(car_url)
+        self.page.get_by_role("link", name="Reserve", exact=True).click()
+        self.page.select_option("#id_customer", label=holder)
+        self.page.select_option("#id_agent", label=agent)
+        self.page.get_by_role("button", name="Reserve car").click()
+        expect(self.page.get_by_text("Car reserved until")).to_be_visible()
+        self.page.goto(car_url)
+        self.page.get_by_role("link", name="Record sale").click()
+        self.page.select_option("#id_customer", label=other)
+        self.page.select_option("#id_agent", label=agent)
+        self.page.fill("#id_sale_price", "790000")
+        self.page.get_by_role("button", name="Record sale").click()
+        expect(self.page.get_by_text("This car is reserved for another customer.")).to_be_visible()
+        expect(self.page.get_by_text("Sale recorded.")).to_have_count(0)
+
     def test_chart_tooltip_shows_full_peso_format(self):
         self.page.goto("/reports/")
         self.page.wait_for_function("window.Chart && Chart.getChart('monthly-chart')")
@@ -338,6 +376,24 @@ class AgentFlowTests(BrowserTestCase):
         self.agent_page.get_by_role("button", name="Record sale").click()
         expect(self.agent_page.get_by_text("Sale recorded.")).to_be_visible()
         expect(self.agent_page.get_by_text(AGENT_NAME).first).to_be_visible()
+
+    def test_agent_reserves_own_car_for_own_customer_and_releases_it(self):
+        self.assertTrue(AGENT_NAME, "scripts/e2e.py should set the agent's name")
+        with self.acting_as(self.manager_page):
+            customer = self.add_customer(agent_name=AGENT_NAME, phone=self.unique_phone())
+            car_url, _ = self.add_car(agent_name=AGENT_NAME)
+        self.agent_page.goto(car_url)
+        self.agent_page.get_by_role("link", name="Reserve", exact=True).click()
+        expect(self.agent_page.locator("select#id_agent")).to_have_count(0)
+        self.agent_page.select_option("#id_customer", label=customer)
+        self.agent_page.get_by_role("button", name="Reserve car").click()
+        expect(self.agent_page.get_by_text("Car reserved until")).to_be_visible()
+        # Only a manager may extend a reservation.
+        expect(self.agent_page.get_by_role("link", name="Extend", exact=True)).to_have_count(0)
+        self.agent_page.get_by_role("link", name="Release", exact=True).click()
+        self.agent_page.get_by_role("button", name="Release car").click()
+        expect(self.agent_page.get_by_text("Reservation released")).to_be_visible()
+        expect(self.agent_page.get_by_text("Reserved until")).to_have_count(0)
 
     def test_agent_is_refused_a_customer_who_is_already_in_the_system(self):
         self.assertTrue(AGENT_NAME, "scripts/e2e.py should set the agent's name")

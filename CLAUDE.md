@@ -38,6 +38,12 @@ Run only one agent at a time in this folder, because they share its files.
   that sale, which frees the car.
 - An agent may only sell cars they are assigned to (`Car.agents`).
 - A sale makes the selling agent the customer's agent.
+- A reservation holds a car for one customer for 7 days, in Manila time: reserved on Jan 1 is held through Jan 8, free from 12:00 AM on Jan 9. It is current while it is not ended and its last day is not past (`Reservation.objects.current()`, the one rule). Reserved is shown exactly when a current reservation holds the car; the stored Reserved label is never used or written, and a car with an old Reserved label shows as Available.
+- At most one open reservation per car. Only the reserved customer can buy it, and the sale ends the reservation. Cancelling the sale does not bring it back.
+- A manager can extend a reservation to a later date. A manager or the agent it is under can release it early. After a release or the end date, only a manager can reserve that car again for that customer.
+- Reservations are never deleted. The admin shows them read-only. Reserve, extend and release go through `dealership/services.py`, and who may do them is in `dealership/access.py`.
+- Who may reserve: an agent only under its own name, for its own customer, for a car assigned to it. A manager for any customer, under any active agent assigned to the car.
+- Who may see the holder: a manager always. An agent only when the reservation is under its own name or the customer is its own. See the README, "Reservations".
 - The sale price must be above zero. It may be higher than the list price.
 - Record sales with `create_sale` in `dealership/services.py`, not `Sale.objects.create`.
 - A login is a **manager** (in the Managers group, or an active superuser), an **agent** (linked to one

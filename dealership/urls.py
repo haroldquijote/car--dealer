@@ -11,6 +11,17 @@ urlpatterns = [
     path("cars/new/", views.car_create, name="car_create"),
     path("cars/<int:pk>/", views.car_detail, name="car_detail"),
     path("cars/<int:pk>/edit/", views.car_edit, name="car_edit"),
+    path("cars/<int:pk>/reserve/", views.car_reserve, name="car_reserve"),
+    path(
+        "reservations/<int:pk>/extend/",
+        views.reservation_extend,
+        name="reservation_extend",
+    ),
+    path(
+        "reservations/<int:pk>/release/",
+        views.reservation_release,
+        name="reservation_release",
+    ),
     path("sales/", views.sale_list, name="sale_list"),
     path("sales/new/", views.sale_create, name="sale_create"),
     path("sales/<int:pk>/", views.sale_detail, name="sale_detail"),

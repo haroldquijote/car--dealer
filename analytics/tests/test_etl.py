@@ -1,6 +1,6 @@
 import shutil
 import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
@@ -16,7 +16,7 @@ from django.test import TestCase, override_settings
 from analytics import etl
 from analytics.etl import refresh_warehouse
 from dealership.models import Agent, Car, Customer, Manager
-from dealership.services import cancel_sale, create_sale
+from dealership.services import cancel_sale, create_sale, reserve_car
 
 
 def make_user(username, *, manager=False):
@@ -78,13 +78,17 @@ class WarehouseETLTests(WarehouseDirMixin, TestCase):
             color="Red",
         )
         honda.agents.add(self.juan)
-        Car.objects.create(
+        # Reserved by a real reservation, not by the label.
+        cx5 = Car.objects.create(
             vin="JTDB0000000000903",
             make="Mazda",
             model="CX-5",
             year=2025,
             price=Decimal("500000.00"),
-            status=Car.Status.RESERVED,
+        )
+        cx5.agents.add(self.juan)
+        reserve_car(
+            car=cx5, customer=self.liza, agent=self.juan, user=make_user("planner", manager=True)
         )
         Car.objects.create(
             vin="JTDB0000000000904",
@@ -205,6 +209,40 @@ class WarehouseETLTests(WarehouseDirMixin, TestCase):
 
         runs = self.query("SELECT * FROM etl_runs")
         self.assertEqual(int(runs.loc[0, "sales_count"]), 1)
+
+    def test_reserved_units_come_from_current_reservations_not_the_old_label(self):
+        # An old hand-set label: Available in the reports.
+        Car.objects.create(
+            vin="JTDB0000000000905",
+            make="Mazda",
+            model="Mazda6",
+            year=2024,
+            price=Decimal("400000.00"),
+            status=Car.Status.RESERVED,
+        )
+        # A reservation that ended on Jan 8, 2026: Available in the reports.
+        lapsed = Car.objects.create(
+            vin="JTDB0000000000906",
+            make="Mazda",
+            model="Mazda2",
+            year=2024,
+            price=Decimal("300000.00"),
+        )
+        lapsed.agents.add(self.juan)
+        with mock.patch("dealership.models.dealership_today", return_value=date(2026, 1, 1)):
+            reserve_car(
+                car=lapsed,
+                customer=self.carlo,
+                agent=self.juan,
+                user=make_user("maria2", manager=True),
+            )
+        refresh_warehouse()
+        inventory = self.query("SELECT * FROM inventory_summary ORDER BY status")
+        units = dict(zip(inventory["status"], inventory["units"].tolist(), strict=True))
+        # Available: Mazda3, Mazda6 and Mazda2 (lapsed). Reserved: CX-5 only.
+        self.assertEqual(units["available"], 3)
+        self.assertEqual(units["reserved"], 1)
+        self.assertEqual(units["sold"], 2)
 
     def test_refresh_leaves_only_warehouse_file_in_directory(self):
         refresh_warehouse()

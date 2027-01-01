@@ -87,7 +87,8 @@ is published, and `/reports/` still shows the previous data. The app database is
 - Reports use Manila time too: a sale counts in the month it was made in Manila, and "Last refreshed" is Manila time.
 - The monthly charts show every month from the first sale to the month of the last refresh, with zero where nothing sold.
 - A sale cannot be dated in the future, and an inactive agent cannot record a new sale.
-- A car is Sold exactly when it has a sale that counts (one not cancelled): staff cannot set a car to Sold by hand, and a car with a sale cannot be changed to Available or Reserved.
+- A car is Sold exactly when it has a sale that counts (one not cancelled): staff cannot set a car to Sold by hand, and a car with a sale cannot be changed to Available.
+- **Reserved is not set by hand.** A car is Reserved exactly while a current reservation holds it (see *Reservations* below). The car form and the admin do not offer Reserved. A car with an old hand-set Reserved label shows as Available everywhere, and can be sold or reserved.
 - **Cancelling:** a manager opens a sale and clicks *Cancel sale*, gives a reason, and confirms. The sale stays in the history, marked Cancelled with who, when and why. The car becomes Available and can be sold again. A cancelled sale leaves the reports, including the month it was made in. Nobody can delete a sale, including in the admin.
 - **Customer's agent:** each new sale remembers the customer's agent from before it, including "no agent", and the agent it gave the customer. Correcting the sale's agent in the admin does not change this. Cancelling returns the customer to that agent, or leaves them with no agent. The agent stays as it is if the customer's agent was changed after the sale, if they have a later sale that still counts, if the earlier agent is now inactive, or for sales recorded before this change. The cancel page says what will happen. Changing a sale's customer in the admin forgets the remembered agent.
 - **Several sales for one customer:** once all of a run of their sales is cancelled, in any order, the customer ends with the agent from before the first of them, unless staff changed the customer's agent in between.
@@ -95,9 +96,26 @@ is published, and `/reports/` still shows the previous data. The app database is
 - **Cancelled sales are locked:** the admin shows them read-only, even to a superuser. A sale that counts can still be corrected.
 - **Managers:** a login is a manager if it is in the *Managers* group, or is an active superuser. To make a login a manager, open the admin, go to Users, pick the login, and add it to the *Managers* group. The group is created by the migration with nobody in it. Roles are explained in *Staff logins and roles* below.
 - **Rollback limit:** migrations `0003` (remembered agents) and `0002` (cancellations) can be reversed only while no sale has ever been cancelled. The reverse is refused otherwise, and nothing is changed. Migrating back to `0001` is refused at `0003`, before anything is dropped. Take a backup before deploying them.
+- **Reservations (`0005`):** the migration only adds the reservations table, and changes no existing data. Older code keeps running with the table in place. Reversing it deletes every reservation, so take a backup first. Rolling back the code (to any image from before CD-21) also leaves reservations unused: older code ignores them, so a held car can be sold to anyone, and cars with an old hand-set Reserved label show Reserved again. Before rolling back, list the current reservations (admin, Reservations, with *ended how* empty and an end date of today or later) and tell the staff which cars are held and for whom.
 - **CD-20a image:** rolling it back does not reverse the migrations. It cancels sales and handles cancelled sales correctly, but when it cancels a sale it does not return the customer's agent. It runs on the `0003` schema.
 - **Image from before CD-20a:** it cannot cancel sales, and it treats a cancelled sale as a sale that counts: its car stays locked as Sold in the car form, and the car page of a resold car returns an error. Recording a sale still works for cars that were never cancelled, but a car with a cancelled sale is refused with "Sale with this Car already exists".
 - **Remembered agents:** an agent that a sale remembers (as its earlier agent, or as the agent it gave the customer) can't be deleted, because the sale protects it. Staff can see these fields in the admin, read-only, but can't edit them.
+
+## Reservations
+
+A reservation holds a car for one customer for 7 days. It is made on the car page, by *Reserve*.
+
+- **Dates:** the last day held is 7 days after the day it was made, in Manila time. Reserved on Jan 1 means held through Jan 8, and free from 12:00 AM on Jan 9. Nothing has to run for the car to become free: the site checks the date each time it shows a car, and each report refresh does too.
+- **One at a time:** a car has at most one open reservation. A sold car can't be reserved. A customer may have several cars reserved.
+- **Sale:** only the customer the car is reserved for can buy it, under the usual sale rules. A sale to anyone else is refused with "This car is reserved for another customer.", without saying who the holder is. When the reserved customer buys the car, the reservation ends, recorded as sold.
+- **Extend:** only a manager, to a later date, with no maximum. An ended reservation can't be extended.
+- **Release:** a manager can release any reservation. An agent can release only one under its own name. The car is free at once. The car page asks first.
+- **After a release or the end date,** an agent can't reserve that car again for the same customer. Only a manager can. Whichever agent made the earlier one. The refusal says to ask a manager, and does not name anyone.
+- **Cancelling a sale does not bring a reservation back.** The car is Available and the reservation stays in the history.
+- **If an agent is made inactive,** its reservations stay until their end date. A manager can release them.
+- **History:** reservations are never deleted, including in the admin. Each one records who made it, when, and how and by whom it ended. A lapsed reservation that nobody ended is recorded as *expired*, with no person. The admin can show reservations but not add, change or delete them.
+- **Who sees what:** everyone sees that a car is Reserved and until when. An agent sees who it is for only when the reservation is under its own name or the customer is its own. A manager sees it always.
+- **Demo data:** `seed_demo` makes six reservations. They have no maker login, because the demo creates no logins, so their *made by* is empty.
 
 ## Staff logins and roles
 
@@ -109,6 +127,9 @@ Each person signs in with their own login. What a login can do depends on its ro
 | Add or edit cars, prices and photos | No | Yes |
 | See sales | Their own | All |
 | Record a sale | Under their own name, for cars assigned to them, to their own customers | For any active agent assigned to the car |
+| Reserve a car | Under their own name, for cars assigned to them, for their own customers | For any customer, under any active agent assigned to the car |
+| Extend a reservation | No | Yes |
+| Release a reservation | Only their own | Any |
 | Cancel a sale | No | Yes |
 | See and edit customers | Their own | All |
 | Add a customer | Yes, always as their own | Yes, for any agent |

@@ -1,9 +1,10 @@
+from django import forms
 from django.contrib import admin, messages
 from django.db import transaction
 from django.shortcuts import redirect
 
 from .access import ThrottledAdminLoginForm
-from .models import Agent, Car, CarPhoto, Customer, FailedLogin, Manager, Sale
+from .models import Agent, Car, CarPhoto, Customer, FailedLogin, Manager, Reservation, Sale
 
 # The admin login counts wrong tries the same way as the site login.
 admin.site.login_form = ThrottledAdminLoginForm
@@ -44,13 +45,54 @@ class CustomerAdmin(admin.ModelAdmin):
     list_select_related = ("agent",)
 
 
+class CarAdminForm(forms.ModelForm):
+    """Reserved is not offered. A car with an old Reserved label opens as Available."""
+
+    class Meta:
+        model = Car
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["status"].choices = [
+            (Car.Status.AVAILABLE, Car.Status.AVAILABLE.label),
+            (Car.Status.SOLD, Car.Status.SOLD.label),
+        ]
+        if self.instance.status == Car.Status.RESERVED:
+            self.initial["status"] = Car.Status.AVAILABLE
+
+
+class ShownStatusFilter(admin.SimpleListFilter):
+    """Filters on the status people see: a current reservation is Reserved, an old label is not."""
+
+    title = "status"
+    parameter_name = "shown_status"
+
+    def lookups(self, request, model_admin):
+        return Car.Status.choices
+
+    def queryset(self, request, queryset):
+        if self.value() in Car.Status.values:
+            shown = Car.objects.with_reservation().filter(shown_status=self.value())
+            return queryset.filter(pk__in=shown.values("pk"))
+        return queryset
+
+
 @admin.register(Car)
 class CarAdmin(admin.ModelAdmin):
-    list_display = ("vin", "make", "model", "year", "price", "status", "color")
-    list_filter = ("status", "make", "agents")
+    form = CarAdminForm
+    list_display = ("vin", "make", "model", "year", "price", "shown_status_label", "color")
+    list_filter = (ShownStatusFilter, "make", "agents")
     search_fields = ("vin", "make", "model")
     filter_horizontal = ("agents",)
     inlines = (CarPhotoInline,)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).with_reservation()
+
+    @admin.display(description="Status")
+    def shown_status_label(self, obj):
+        return Car.Status(obj.shown_status).label
 
     def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
         # Lock the car for the whole edit, as the car form does, so a sale recorded
@@ -101,6 +143,12 @@ class SaleAdmin(admin.ModelAdmin):
     def is_cancelled(self, obj):
         return obj.is_cancelled
 
+    def save_model(self, request, obj, form, change):
+        # The admin login that records a new sale; it is recorded on a hold the sale ends.
+        if not change:
+            obj.recorded_by = request.user
+        super().save_model(request, obj, form, change)
+
     def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
         # Lock order as in cancel_sale: the car row, then the sale row, held until the save
         # commits. The form is validated under these locks, so a sale or cancel that committed
@@ -129,6 +177,29 @@ def _is_pk(value):
     # Digits only, and few enough to fit the database integer. Anything else is left for the
     # form to reject, rather than failing in the database.
     return value.isdecimal() and len(value) <= 18
+
+
+@admin.register(Reservation)
+class ReservationAdmin(admin.ModelAdmin):
+    """Reservations are shown for the record. They are made, extended and released on the site."""
+
+    list_display = ("car", "customer", "agent", "end_date", "ended_how", "reserved_at")
+    list_filter = ("ended_how", "agent")
+    search_fields = ("car__vin", "car__make", "car__model", "customer__name")
+    list_select_related = ("car", "customer", "agent")
+    ordering = ("-reserved_at",)
+
+    def get_readonly_fields(self, request, obj=None):
+        return [field.name for field in self.model._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(FailedLogin)

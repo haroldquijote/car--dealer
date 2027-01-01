@@ -228,6 +228,10 @@ dashboard, a car photo, and `/reports/`.
   nothing, once any sale has been cancelled (`0003` is refused first). Rolling back the image
   does not need either undo: an older image runs on the `0003` schema. The new image applies
   `0002` and `0003` again whenever it starts.
+- Before rolling back to any image from before CD-21 (reservations): older code ignores reservations.
+  A car that is held can then be sold to anyone, and cars with an old hand-set Reserved label show
+  Reserved again. In the admin, open Reservations and list the ones with *ended how* empty and an end date of today or later,
+  then tell the staff which cars are held and for whom before changing `WEB_IMAGE`.
 - Restart everything: `docker compose restart`.
 
 ## Troubleshooting
