@@ -8,11 +8,12 @@ from django.utils import timezone
 from dealership.forms import CarForm, CarPhotoFormSet, CustomerForm, SaleForm
 from dealership.models import Agent, Car, CarPhoto, Customer, Manager
 
-from .helpers import TempMediaMixin, formset_management, make_image
+from .helpers import TempMediaMixin, formset_management, make_image, make_login
 
 
 class SaleFormTests(TestCase):
     def setUp(self):
+        self.login_manager = make_login("maria-login", manager=True)
         self.manager = Manager.objects.create(name="Maria Santos")
         self.agent = Agent.objects.create(manager=self.manager, name="Juan Dela Cruz")
         self.other_agent = Agent.objects.create(manager=self.manager, name="Ana Reyes")
@@ -38,7 +39,7 @@ class SaleFormTests(TestCase):
         return data
 
     def test_valid_sale_data(self):
-        form = SaleForm(self.data())
+        form = SaleForm(user=self.login_manager, data=self.data())
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["car"], self.car)
         self.assertEqual(form.cleaned_data["customer"], self.customer)
@@ -48,7 +49,7 @@ class SaleFormTests(TestCase):
         self.assertEqual(sold_at.strftime("%Y-%m-%dT%H:%M"), "2026-01-15T10:30")
 
     def test_agent_must_be_allowed_to_sell_car(self):
-        form = SaleForm(self.data(agent=str(self.other_agent.pk)))
+        form = SaleForm(user=self.login_manager, data=self.data(agent=str(self.other_agent.pk)))
         self.assertFalse(form.is_valid())
         self.assertIn("agent", form.errors)
         self.assertIn("not allowed to sell", form.errors["agent"][0])
@@ -56,62 +57,65 @@ class SaleFormTests(TestCase):
     def test_sold_car_is_not_selectable(self):
         self.car.status = Car.Status.SOLD
         self.car.save(update_fields=["status"])
-        form = SaleForm()
+        form = SaleForm(user=self.login_manager)
         self.assertNotIn(self.car, form.fields["car"].queryset)
 
     def test_reserved_car_is_selectable(self):
         self.car.status = Car.Status.RESERVED
         self.car.save(update_fields=["status"])
-        form = SaleForm()
+        form = SaleForm(user=self.login_manager)
         self.assertIn(self.car, form.fields["car"].queryset)
 
     def test_sold_car_post_is_rejected(self):
         self.car.status = Car.Status.SOLD
         self.car.save(update_fields=["status"])
-        form = SaleForm(self.data())
+        form = SaleForm(user=self.login_manager, data=self.data())
         self.assertFalse(form.is_valid())
         self.assertIn("car", form.errors)
 
     def test_zero_price_is_rejected(self):
-        form = SaleForm(self.data(sale_price="0.00"))
+        form = SaleForm(user=self.login_manager, data=self.data(sale_price="0.00"))
         self.assertFalse(form.is_valid())
         self.assertIn("sale_price", form.errors)
         self.assertEqual(form.errors["sale_price"], ["Sale price must be greater than zero."])
 
     def test_typed_sale_time_is_read_as_manila_time(self):
         self.assertEqual(settings.TIME_ZONE, "Asia/Manila")
-        form = SaleForm(self.data(sold_at="2026-01-15T14:00"))
+        form = SaleForm(user=self.login_manager, data=self.data(sold_at="2026-01-15T14:00"))
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["sold_at"], datetime(2026, 1, 15, 6, 0, tzinfo=UTC))
 
     def test_sale_at_current_local_time_is_accepted(self):
         now_local = timezone.localtime(timezone.now()).strftime("%Y-%m-%dT%H:%M")
-        form = SaleForm(self.data(sold_at=now_local))
+        form = SaleForm(user=self.login_manager, data=self.data(sold_at=now_local))
         self.assertTrue(form.is_valid(), form.errors)
 
     def test_sale_dated_tomorrow_is_rejected_on_sold_at(self):
         tomorrow = timezone.localtime(timezone.now() + timedelta(days=1))
-        form = SaleForm(self.data(sold_at=tomorrow.strftime("%Y-%m-%dT%H:%M")))
+        form = SaleForm(
+            user=self.login_manager, data=self.data(sold_at=tomorrow.strftime("%Y-%m-%dT%H:%M"))
+        )
         self.assertFalse(form.is_valid())
         self.assertIn("sold_at", form.errors)
 
     def test_inactive_agents_are_not_offered(self):
         self.other_agent.is_active = False
         self.other_agent.save(update_fields=["is_active"])
-        form = SaleForm()
+        form = SaleForm(user=self.login_manager)
         self.assertIn(self.agent, form.fields["agent"].queryset)
         self.assertNotIn(self.other_agent, form.fields["agent"].queryset)
 
     def test_inactive_agent_post_is_rejected_on_agent(self):
         self.agent.is_active = False
         self.agent.save(update_fields=["is_active"])
-        form = SaleForm(self.data())
+        form = SaleForm(user=self.login_manager, data=self.data())
         self.assertFalse(form.is_valid())
         self.assertIn("agent", form.errors)
 
 
 class AgentChoicesTests(TestCase):
     def setUp(self):
+        self.login_manager = make_login("maria-login", manager=True)
         manager = Manager.objects.create(name="Maria Santos")
         self.active = Agent.objects.create(manager=manager, name="Juan Dela Cruz")
         self.retired = Agent.objects.create(manager=manager, name="Ana Reyes", is_active=False)
@@ -187,7 +191,9 @@ class AgentChoicesTests(TestCase):
         self.assertEqual(set(other_car.agents.all()), {self.active})
 
     def test_customer_form_offers_active_agents_and_the_customers_own_inactive_agent(self):
-        queryset = CustomerForm(instance=self.customer).fields["agent"].queryset
+        queryset = (
+            CustomerForm(instance=self.customer, user=self.login_manager).fields["agent"].queryset
+        )
         self.assertIn(self.active, queryset)
         self.assertIn(self.retired, queryset)
         self.assertNotIn(self.left, queryset)
@@ -196,6 +202,7 @@ class AgentChoicesTests(TestCase):
         form = CustomerForm(
             {"name": "Carlo Ramos", "agent": str(self.retired.pk)},
             instance=self.customer,
+            user=self.login_manager,
         )
         self.assertTrue(form.is_valid(), form.errors)
         form.save()
@@ -204,7 +211,9 @@ class AgentChoicesTests(TestCase):
 
     def test_customer_form_rejects_newly_assigned_inactive_agent(self):
         form = CustomerForm(
-            {"name": "Carlo Ramos", "agent": str(self.left.pk)}, instance=self.customer
+            {"name": "Carlo Ramos", "agent": str(self.left.pk)},
+            instance=self.customer,
+            user=self.login_manager,
         )
         self.assertFalse(form.is_valid())
         self.assertIn("agent", form.errors)

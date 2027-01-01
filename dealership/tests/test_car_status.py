@@ -13,7 +13,7 @@ from dealership.forms import CarForm
 from dealership.models import Agent, Car, Customer, Manager, Sale
 from dealership.services import create_sale
 
-from .helpers import TempMediaMixin, formset_management, make_image
+from .helpers import TempMediaMixin, formset_management, make_image, make_login
 
 SOLD_WITH_NO_SALE_MESSAGE = "Only recording a sale can mark a car as Sold"
 SALE_LOCKS_STATUS_MESSAGE = "This car has a sale, so its status must stay Sold."
@@ -220,7 +220,7 @@ class CarStatusFormTests(CarStatusBase):
 class CarStatusViewTests(TempMediaMixin, CarStatusBase):
     def setUp(self):
         super().setUp()
-        self.user = get_user_model().objects.create_user("staff", password="pass12345")
+        self.user = make_login("staff", manager=True)
         self.client.force_login(self.user)
         self.edit_url = reverse("dealership:car_edit", args=[self.car.pk])
 

@@ -7,6 +7,7 @@ import random
 import re
 import unittest
 import uuid
+from contextlib import contextmanager
 
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
@@ -14,6 +15,10 @@ from playwright.sync_api import expect, sync_playwright
 BASE_URL = os.environ.get("E2E_BASE_URL", "http://localhost:8765")
 USERNAME = os.environ.get("E2E_USERNAME", "e2e")
 PASSWORD = os.environ.get("E2E_PASSWORD", "e2e-only-password")
+AGENT_USERNAME = os.environ.get("E2E_AGENT_USERNAME", "e2e-agent")
+AGENT_PASSWORD = os.environ.get("E2E_AGENT_PASSWORD", "e2e-only-agent-password")
+# The seeded agent the agent login is linked to. scripts/e2e.py sets it.
+AGENT_NAME = os.environ.get("E2E_AGENT_NAME", "")
 
 
 def photo_file(name="front.jpg", color="red"):
@@ -22,7 +27,9 @@ def photo_file(name="front.jpg", color="red"):
     return {"name": name, "mimeType": "image/jpeg", "buffer": buffer.getvalue()}
 
 
-class BrowserFlowTests(unittest.TestCase):
+class BrowserTestCase(unittest.TestCase):
+    """Starts one browser for a test class, with shared helpers. Holds no tests itself."""
+
     @classmethod
     def setUpClass(cls):
         cls.playwright = sync_playwright().start()
@@ -33,25 +40,19 @@ class BrowserFlowTests(unittest.TestCase):
         cls.browser.close()
         cls.playwright.stop()
 
-    def setUp(self):
-        context = self.browser.new_context(base_url=BASE_URL)
-        self.addCleanup(context.close)
-        self.page = context.new_page()
-        self.page.goto("/accounts/login/")
-        self.page.fill("#id_username", USERNAME)
-        self.page.fill("#id_password", PASSWORD)
-        self.page.get_by_role("button", name=re.compile("log ?in", re.I)).click()
-        expect(self.page.get_by_role("button", name="Log out")).to_be_visible()
-
-    def add_customer(self):
+    def add_customer(self, agent_name=None, phone=None):
         name = f"E2E Customer {uuid.uuid4().hex[:6]}"
         self.page.goto("/customers/new/")
         self.page.fill("#id_name", name)
+        if phone:
+            self.page.fill("#id_phone", phone)
+        if agent_name:
+            self.page.select_option("#id_agent", label=agent_name)
         self.page.get_by_role("button", name="Save").click()
         expect(self.page.get_by_role("heading", name=name)).to_be_visible()
         return name
 
-    def add_car(self):
+    def add_car(self, agent_name=None):
         """Add a car with a photo. Returns (car detail URL, allowed agent name).
 
         The VIN uses wide letters, so the phone test sees the widest case.
@@ -62,13 +63,31 @@ class BrowserFlowTests(unittest.TestCase):
         self.page.fill("#id_model", "Vios")
         self.page.fill("#id_year", "2024")
         self.page.fill("#id_price", "800000")
-        self.page.check("#id_agents_0")
-        agent = self.page.locator("label[for=id_agents_0]").inner_text().strip()
+        if agent_name:
+            self.page.get_by_label(agent_name, exact=True).check()
+            agent = agent_name
+        else:
+            self.page.check("#id_agents_0")
+            agent = self.page.locator("label[for=id_agents_0]").inner_text().strip()
         self.page.set_input_files("#id_photos-0-image", photo_file())
         self.page.check("#id_photos-0-is_primary")
         self.page.get_by_role("button", name="Save").click()
         expect(self.page.get_by_text("Car saved.")).to_be_visible()
         return self.page.url, agent
+
+
+class BrowserFlowTests(BrowserTestCase):
+    """Every page as the manager (the superuser login)."""
+
+    def setUp(self):
+        context = self.browser.new_context(base_url=BASE_URL)
+        self.addCleanup(context.close)
+        self.page = context.new_page()
+        self.page.goto("/accounts/login/")
+        self.page.fill("#id_username", USERNAME)
+        self.page.fill("#id_password", PASSWORD)
+        self.page.get_by_role("button", name=re.compile("log ?in", re.I)).click()
+        expect(self.page.get_by_role("button", name="Log out")).to_be_visible()
 
     def test_dashboard_after_login(self):
         expect(self.page.get_by_role("link", name="Dashboard")).to_be_visible()
@@ -266,6 +285,71 @@ class BrowserFlowTests(unittest.TestCase):
         logout.click()
         expect(self.page.get_by_role("heading", name="Log in")).to_be_visible()
         self.assert_fits("/accounts/login/")
+
+
+class AgentFlowTests(BrowserTestCase):
+    """One agent login, and the manager login that sets up the records the agent works on."""
+
+    def setUp(self):
+        self.agent_page = self.new_logged_in_page(AGENT_USERNAME, AGENT_PASSWORD)
+        self.manager_page = self.new_logged_in_page(USERNAME, PASSWORD)
+        self.page = self.agent_page
+
+    def new_logged_in_page(self, username, password):
+        context = self.browser.new_context(base_url=BASE_URL)
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto("/accounts/login/")
+        page.fill("#id_username", username)
+        page.fill("#id_password", password)
+        page.get_by_role("button", name=re.compile("log ?in", re.I)).click()
+        expect(page.get_by_role("button", name="Log out")).to_be_visible()
+        return page
+
+    @contextmanager
+    def acting_as(self, page):
+        """Run the helper methods (which use self.page) on another login's page."""
+        previous, self.page = self.page, page
+        try:
+            yield
+        finally:
+            self.page = previous
+
+    def unique_phone(self):
+        return f"0917 {random.randint(100, 999)} {random.randint(1000, 9999)}"
+
+    def test_agent_has_no_reports_link_and_sees_managers_only_pages(self):
+        expect(self.agent_page.get_by_role("link", name="Reports")).to_have_count(0)
+        for path in ("/reports/", "/cars/new/"):
+            with self.subTest(path=path):
+                self.agent_page.goto(path)
+                expect(self.agent_page.get_by_role("heading", name="Managers only")).to_be_visible()
+
+    def test_agent_records_a_sale_to_own_customer_without_a_manager(self):
+        self.assertTrue(AGENT_NAME, "scripts/e2e.py should set the agent's name")
+        with self.acting_as(self.manager_page):
+            customer = self.add_customer(agent_name=AGENT_NAME, phone=self.unique_phone())
+            car_url, _ = self.add_car(agent_name=AGENT_NAME)
+        self.agent_page.goto(car_url)
+        self.agent_page.get_by_role("link", name="Record sale").click()
+        expect(self.agent_page.locator("select#id_agent")).to_have_count(0)
+        self.agent_page.select_option("#id_customer", label=customer)
+        self.agent_page.fill("#id_sale_price", "790000")
+        self.agent_page.get_by_role("button", name="Record sale").click()
+        expect(self.agent_page.get_by_text("Sale recorded.")).to_be_visible()
+        expect(self.agent_page.get_by_text(AGENT_NAME).first).to_be_visible()
+
+    def test_agent_is_refused_a_customer_who_is_already_in_the_system(self):
+        self.assertTrue(AGENT_NAME, "scripts/e2e.py should set the agent's name")
+        phone = self.unique_phone()
+        with self.acting_as(self.manager_page):
+            self.add_customer(agent_name=AGENT_NAME, phone=phone)
+        self.agent_page.goto("/customers/new/")
+        self.agent_page.fill("#id_name", "Someone Else")
+        self.agent_page.fill("#id_phone", phone)
+        self.agent_page.get_by_role("button", name="Save").click()
+        expect(self.agent_page.get_by_text("Please ask a manager.")).to_be_visible()
+        expect(self.agent_page.get_by_text("Someone Else")).to_have_count(0)
 
 
 if __name__ == "__main__":

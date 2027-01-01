@@ -2,16 +2,9 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+# is_manager is defined once, in access.py. It is imported here so existing callers still work.
+from .access import MANAGERS_GROUP, is_manager  # noqa: F401
 from .models import Car, Customer, CustomerAgentOutcome, Sale
-
-MANAGERS_GROUP = "Managers"
-
-
-def is_manager(user):
-    """True for active superusers and active users in the Managers group."""
-    if user is None or not user.is_authenticated or not user.is_active:
-        return False
-    return user.is_superuser or user.groups.filter(name=MANAGERS_GROUP).exists()
 
 
 @transaction.atomic

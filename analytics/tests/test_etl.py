@@ -329,3 +329,33 @@ class EmptyWarehouseTests(WarehouseDirMixin, TestCase):
         call_command("refresh_analytics", "--db-path", str(other), stdout=StringIO())
         self.assertTrue(other.is_file())
         self.assertFalse(self.db_path.exists())
+
+
+class LoginDetailsStayOutOfReportsTests(WarehouseDirMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.manager = Manager.objects.create(name="Maria Santos")
+        self.login = get_user_model().objects.create_user(
+            "secret-login", email="secret@example.com", password="pass12345"
+        )
+        self.ana = Agent.objects.create(manager=self.manager, name="Ana Reyes", user=self.login)
+
+    def test_extract_copies_no_login_details(self):
+        text = repr(etl.extract())
+        self.assertNotIn("secret-login", text)
+        self.assertNotIn("secret@example.com", text)
+        self.assertNotIn(self.login.password, text)
+        self.assertIn("Ana Reyes", text)
+
+    def test_warehouse_has_no_login_columns_or_values(self):
+        etl.load_raw(self.db_path, {**etl.extract(), "refresh": []})
+        columns = self.query(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'raw'"
+        )["column_name"].tolist()
+        for name in columns:
+            with self.subTest(column=name):
+                for word in ("user", "login", "email", "password"):
+                    self.assertNotIn(word, name.lower())
+        rows = self.query("SELECT * FROM raw.agents").to_string()
+        self.assertNotIn("secret", rows)
+        self.assertIn("Ana Reyes", rows)

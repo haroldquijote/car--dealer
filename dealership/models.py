@@ -1,3 +1,5 @@
+import re
+import unicodedata
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -28,12 +30,72 @@ class Agent(models.Model):
     phone = models.CharField(max_length=30, blank=True)
     date_joined = models.DateTimeField(default=timezone.now)
     is_active = models.BooleanField(default=True)
+    # The login this agent signs in with. One login is at most one agent, and one agent at most
+    # one login (OneToOne). If the login is deleted, the agent stays and the link is cleared.
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="agent",
+    )
 
     class Meta:
         ordering = ["name"]
 
     def __str__(self):
         return self.name
+
+
+def normalize_phone(value):
+    """Digits only, in the 09XXXXXXXXX form, so 0917..., +63 917..., +63 (0) 917..., 0063 917...
+    and full-width digits all match.
+
+    Spaces, dashes and brackets are dropped. A blank value gives "".
+    """
+    text = unicodedata.normalize("NFKC", value or "")
+    digits = re.sub(r"\D", "", text)
+    if digits.startswith("0063"):
+        # International dialling prefix 00, then the country code.
+        digits = digits[2:]
+    if digits.startswith("63"):
+        national = digits[2:]
+        # The trunk 0 is often written after the country code: +63 (0) 917...
+        if national.startswith("0"):
+            national = national[1:]
+        if len(national) in (9, 10):
+            digits = "0" + national
+    elif len(digits) == 10 and digits.startswith("9"):
+        # Mobile number without the leading 0.
+        digits = "0" + digits
+    return digits
+
+
+class CustomerQuerySet(models.QuerySet):
+    def duplicates_of(self, *, phone="", email="", exclude_pk=None):
+        """Customers that share this phone number or this email, ignoring case.
+
+        A blank phone or email matches nothing. `exclude_pk` is the customer being saved, so a
+        customer never matches itself.
+        """
+        phone_digits = normalize_phone(phone)
+        email = (email or "").strip()
+        if not phone_digits and not email:
+            return self.none()
+        candidates = self.all()
+        if exclude_pk is not None:
+            candidates = candidates.exclude(pk=exclude_pk)
+        query = Q(pk__in=[])
+        if email:
+            query |= Q(email__iexact=email)
+        if phone_digits:
+            same_phone = [
+                customer.pk
+                for customer in candidates.exclude(phone="").only("pk", "phone")
+                if normalize_phone(customer.phone) == phone_digits
+            ]
+            query |= Q(pk__in=same_phone)
+        return candidates.filter(query)
 
 
 class Customer(models.Model):
@@ -50,6 +112,8 @@ class Customer(models.Model):
     address = models.TextField(blank=True)
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = CustomerQuerySet.as_manager()
 
     class Meta:
         ordering = ["name"]
@@ -331,3 +395,24 @@ class Sale(models.Model):
     def _customer_changed(self):
         stored = Sale.objects.filter(pk=self.pk).values_list("customer_id", flat=True).first()
         return stored is not None and stored != self.customer_id
+
+
+class FailedLogin(models.Model):
+    """One wrong password try, counted in the database so every server process sees the same
+    count. Only the login name is kept, never the password. Rows older than the window are
+    deleted when a new one is written, unless a block still needs them. A superuser clears a
+    block by deleting its rows.
+    """
+
+    username = models.CharField(max_length=150)
+    failed_at = models.DateTimeField(default=timezone.now)
+    # Set on the fifth try within 15 minutes: the block lasts until this time.
+    blocked_until = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-failed_at"]
+        indexes = [models.Index(fields=["username", "failed_at"])]
+        verbose_name = "failed login"
+
+    def __str__(self):
+        return f"{self.username} at {self.failed_at:%Y-%m-%d %H:%M}"

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Managers only{% endblock %}
+{% block content %}
+<h1 class="mb-3">Managers only</h1>
+<div class="card card-body panel p-3 p-md-4">
+  <p class="mb-3">Only managers can open this page.</p>
+  <a class="btn btn-outline-primary" href="{% url 'dealership:home' %}">Back to the dashboard</a>
+</div>
+{% endblock %}

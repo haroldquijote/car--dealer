@@ -2,7 +2,6 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from io import StringIO
 
-from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
@@ -11,6 +10,7 @@ from analytics.etl import refresh_warehouse
 from analytics.queries import BRAND_COLORS, OTHER_COLOR, brand_shares
 from dealership.models import Agent, Car, Customer, Manager, Sale
 from dealership.services import create_sale
+from dealership.tests.helpers import make_login
 
 from .test_etl import WarehouseDirMixin, refresh_at
 
@@ -44,7 +44,7 @@ class BrandSharesTests(SimpleTestCase):
 class ReportViewTests(WarehouseDirMixin, TestCase):
     def setUp(self):
         super().setUp()
-        self.user = get_user_model().objects.create_user("staff", password="pass12345")
+        self.user = make_login("staff", manager=True)
         self.manager = Manager.objects.create(name="Maria Santos")
         self.agent = Agent.objects.create(manager=self.manager, name="Juan Dela Cruz")
         self.new_hire = Agent.objects.create(manager=self.manager, name="Ana Reyes")

@@ -40,6 +40,20 @@ Run only one agent at a time in this folder, because they share its files.
 - A sale makes the selling agent the customer's agent.
 - The sale price must be above zero. It may be higher than the list price.
 - Record sales with `create_sale` in `dealership/services.py`, not `Sale.objects.create`.
+- A login is a **manager** (in the Managers group, or an active superuser), an **agent** (linked to one
+  active `Agent` through `Agent.user`), or neither. Every role rule lives in `dealership/access.py`.
+- A login with no role sees only the "Not set up yet" page, on every page and on `/media/`. It can still
+  log out. Making an agent inactive stops its login on the next page.
+- An agent sees all cars, but only its own customers (`Customer.agent`) and sales (`Sale.agent`). Another
+  agent's customer or sale is "not found". A sold car shows the buyer and price only for the agent's own sale.
+- An agent records a sale under its own name only, for a car assigned to it and a customer of its own. Any
+  other sale is recorded by a manager. Cancelling, car edits, customer agent changes and reports are managers only.
+- An agent adds a customer as its own, with a phone or an email. A phone or email that another customer already
+  has is refused for agents, with no detail about that customer. A manager is warned and may save anyway.
+- Five wrong passwords for one username within 15 minutes block that username for the window, on the site
+  and in the admin. The count is in the `FailedLogin` table. Passwords are never stored.
+- Set up an agent login in the admin: a user without staff status, then the user in the agent's Login field.
+  See the README, "Staff logins and roles".
 
 ## Code
 

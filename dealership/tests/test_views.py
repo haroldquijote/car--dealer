@@ -1,6 +1,5 @@
 from decimal import Decimal
 
-from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -9,7 +8,7 @@ from dealership.forms import CarForm, CarPhotoFormSet, SaleForm
 from dealership.models import Agent, Car, CarPhoto, Customer, Manager, Sale
 from dealership.services import create_sale
 
-from .helpers import TempMediaMixin, formset_management, make_image
+from .helpers import TempMediaMixin, formset_management, make_image, make_login
 
 
 class DealershipViewTestCase(TempMediaMixin, TestCase):
@@ -19,7 +18,7 @@ class DealershipViewTestCase(TempMediaMixin, TestCase):
         self.agent = Agent.objects.create(manager=self.manager, name="Juan Dela Cruz")
         self.other_agent = Agent.objects.create(manager=self.manager, name="Ana Reyes")
         self.customer = Customer.objects.create(name="Carlo Ramos", agent=self.agent)
-        self.user = get_user_model().objects.create_user("staff", password="pass12345")
+        self.user = make_login("staff", manager=True)
         self.car = Car.objects.create(
             vin="JTDB0000000000301",
             make="Toyota",

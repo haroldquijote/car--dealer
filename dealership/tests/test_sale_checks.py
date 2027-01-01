@@ -10,7 +10,7 @@ from dealership.formatting import when as format_when
 from dealership.models import Agent, Car, Customer, Manager, Sale
 from dealership.services import create_sale
 
-from .helpers import formset_management
+from .helpers import formset_management, make_login
 
 
 class SaleChecksViewTests(TestCase):
@@ -27,7 +27,7 @@ class SaleChecksViewTests(TestCase):
             price=Decimal("1350000.00"),
         )
         self.car.agents.add(self.agent)
-        self.user = get_user_model().objects.create_user("staff", password="pass12345")
+        self.user = make_login("staff", manager=True)
         self.client.force_login(self.user)
 
     def sale_data(self, **overrides):

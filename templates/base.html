@@ -15,13 +15,13 @@
     {% if user.is_authenticated %}
       <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#site-menu" aria-controls="site-menu" aria-expanded="false">Menu</button>
       <div class="collapse navbar-collapse" id="site-menu">
-        <ul class="navbar-nav me-auto">
+        {% if has_role %}<ul class="navbar-nav me-auto">
           <li class="nav-item"><a class="nav-link{% if page == "home" %} active" aria-current="true{% endif %}" href="{% url 'dealership:home' %}">Dashboard</a></li>
           <li class="nav-item"><a class="nav-link{% if page|slice:":4" == "car_" %} active" aria-current="true{% endif %}" href="{% url 'dealership:car_list' %}">Cars</a></li>
           <li class="nav-item"><a class="nav-link{% if page|slice:":5" == "sale_" %} active" aria-current="true{% endif %}" href="{% url 'dealership:sale_list' %}">Sales</a></li>
           <li class="nav-item"><a class="nav-link{% if page|slice:":9" == "customer_" %} active" aria-current="true{% endif %}" href="{% url 'dealership:customer_list' %}">Customers</a></li>
-          <li class="nav-item"><a class="nav-link{% if page == "reports" %} active" aria-current="true{% endif %}" href="{% url 'analytics:reports' %}">Reports</a></li>
-        </ul>
+          {% if is_manager %}<li class="nav-item"><a class="nav-link{% if page == "reports" %} active" aria-current="true{% endif %}" href="{% url 'analytics:reports' %}">Reports</a></li>{% endif %}
+        </ul>{% endif %}
         <div class="account d-flex align-items-center gap-3">
           <span class="account-name">{{ user.get_username }}</span>
           <form method="post" action="{% url 'logout' %}">
