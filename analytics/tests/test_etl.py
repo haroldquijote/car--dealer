@@ -1,8 +1,10 @@
+import shutil
 import tempfile
 from datetime import UTC, datetime
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 import duckdb
 import pandas as pd
@@ -11,6 +13,7 @@ from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 
+from analytics import etl
 from analytics.etl import refresh_warehouse
 from dealership.models import Agent, Car, Customer, Manager
 from dealership.services import cancel_sale, create_sale
@@ -22,6 +25,12 @@ def make_user(username, *, manager=False):
         group, _ = Group.objects.get_or_create(name="Managers")
         user.groups.add(group)
     return user
+
+
+def refresh_at(*when):
+    """Refresh the reports as if it were this UTC time."""
+    with mock.patch.object(etl.timezone, "now", return_value=datetime(*when, tzinfo=UTC)):
+        return refresh_warehouse()
 
 
 class WarehouseDirMixin:
@@ -102,7 +111,7 @@ class WarehouseETLTests(WarehouseDirMixin, TestCase):
         )
 
     def test_refresh_builds_expected_marts(self):
-        refresh_warehouse()
+        refresh_at(2026, 2, 20, 4, 0)
 
         sales = self.query("SELECT * FROM sales ORDER BY sold_at")
         self.assertEqual(len(sales), 2)
@@ -166,19 +175,19 @@ class WarehouseETLTests(WarehouseDirMixin, TestCase):
         self.assertEqual(len(self.query("SELECT * FROM etl_runs")), 1)
 
     def test_cancelled_sale_drops_out_of_reports_and_car_is_available(self):
-        refresh_warehouse()
+        refresh_at(2026, 2, 20, 4, 0)
         before = self.query("SELECT * FROM monthly_sales ORDER BY sold_month")
         manager = make_user("maria", manager=True)
 
         cancel_sale(sale=self.honda_sale, user=manager, reason="Financing fell through")
-        refresh_warehouse()
+        refresh_at(2026, 2, 20, 4, 0)
 
         sales = self.query("SELECT * FROM sales ORDER BY sold_at")
         self.assertEqual(sales["sale_id"].tolist(), [self.toyota_sale.pk])
         monthly = self.query("SELECT * FROM monthly_sales ORDER BY sold_month")
-        self.assertEqual(monthly["sold_month"].tolist(), ["2026-01"])
-        self.assertEqual(monthly["units_sold"].tolist(), [1])
-        self.assertEqual(monthly["revenue"].tolist(), [1215000.0])
+        self.assertEqual(monthly["sold_month"].tolist(), ["2026-01", "2026-02"])
+        self.assertEqual(monthly["units_sold"].tolist(), [1, 0])
+        self.assertEqual(monthly["revenue"].tolist(), [1215000.0, 0.0])
         self.assertEqual(
             float(before["revenue"].sum()) - float(monthly["revenue"].sum()),
             950000.0,
@@ -201,6 +210,99 @@ class WarehouseETLTests(WarehouseDirMixin, TestCase):
         refresh_warehouse()
         names = [path.name for path in Path(self.temp_dir.name).iterdir()]
         self.assertEqual(names, ["analytics.duckdb"])
+
+
+class ReportMonthTests(WarehouseDirMixin, TestCase):
+    """Report months follow Manila time (UTC+8) and have no gaps."""
+
+    def setUp(self):
+        super().setUp()
+        manager = Manager.objects.create(name="Maria Santos")
+        self.agent = Agent.objects.create(manager=manager, name="Juan Dela Cruz")
+        self.customer = Customer.objects.create(name="Carlo Ramos", agent=self.agent)
+
+    def sell(self, *sold_at):
+        car = Car.objects.create(
+            vin=f"JTDB{Car.objects.count():013d}",
+            make="Toyota",
+            model="Vios",
+            year=2024,
+            price=Decimal("800000.00"),
+        )
+        car.agents.add(self.agent)
+        create_sale(
+            car=car,
+            customer=self.customer,
+            agent=self.agent,
+            sale_price=Decimal("800000.00"),
+            sold_at=datetime(*sold_at, tzinfo=UTC),
+        )
+
+    def months(self):
+        rows = self.query("SELECT * FROM monthly_sales ORDER BY sold_month")
+        return list(
+            zip(rows["sold_month"], rows["units_sold"].tolist(), rows["revenue"], strict=True)
+        )
+
+    def test_sales_around_midnight_count_in_their_manila_month(self):
+        self.sell(2025, 12, 31, 15, 59)  # Dec 31, 11:59 PM in Manila
+        self.sell(2025, 12, 31, 16, 0)  # Jan 1, 12:00 AM
+        self.sell(2026, 2, 28, 15, 59)  # Feb 28, 11:59 PM
+        self.sell(2026, 2, 28, 16, 30)  # Mar 1, 12:30 AM
+        refresh_at(2026, 3, 10, 4, 0)
+        self.assertEqual(
+            self.months(),
+            [
+                ("2025-12", 1, 800000.0),
+                ("2026-01", 1, 800000.0),
+                ("2026-02", 1, 800000.0),
+                ("2026-03", 1, 800000.0),
+            ],
+        )
+        sales = self.query("SELECT * FROM sales ORDER BY sold_at")
+        self.assertEqual(
+            sales["sold_date"].tolist(), ["2025-12-31", "2026-01-01", "2026-02-28", "2026-03-01"]
+        )
+        self.assertEqual(sales["sold_at"].tolist()[-1], "2026-02-28 16:30:00")
+
+    def test_months_without_sales_are_zero_up_to_the_manila_refresh_month(self):
+        self.sell(2025, 11, 10, 4, 0)
+        self.sell(2026, 1, 10, 4, 0)
+        refresh_at(2026, 2, 28, 16, 30)  # Mar 1, 12:30 AM in Manila
+        self.assertEqual(
+            self.months(),
+            [
+                ("2025-11", 1, 800000.0),
+                ("2025-12", 0, 0.0),
+                ("2026-01", 1, 800000.0),
+                ("2026-02", 0, 0.0),
+                ("2026-03", 0, 0.0),
+            ],
+        )
+
+    def test_sale_recorded_just_after_the_refresh_started_is_kept(self):
+        self.sell(2026, 2, 28, 16, 0)  # Mar 1, 12:00 AM in Manila
+        refresh_at(2026, 2, 28, 15, 59)
+        self.assertEqual(self.months(), [("2026-03", 1, 800000.0)])
+
+    def test_missing_month_blocks_publication(self):
+        project = Path(self.temp_dir.name) / "dbt"
+        shutil.copytree(etl.DBT_DIR, project, ignore=shutil.ignore_patterns("target", "logs"))
+        model = project / "models" / "marts" / "monthly_sales.sql"
+        sql = model.read_text(encoding="utf-8")
+        broken = sql.replace("left join", "inner join")  # drops the months with no sales
+        self.assertNotEqual(sql, broken)
+        model.write_text(broken, encoding="utf-8")
+        self.sell(2026, 1, 10, 4, 0)
+        with mock.patch.object(etl, "DBT_DIR", project):
+            # Only the months after the last sale are missing.
+            with self.assertRaisesMessage(etl.PipelineError, "monthly_sales_has_every_month"):
+                refresh_at(2026, 4, 20, 4, 0)
+            # Only February, between two sales, is missing.
+            self.sell(2026, 3, 10, 4, 0)
+            with self.assertRaisesMessage(etl.PipelineError, "monthly_sales_has_every_month"):
+                refresh_at(2026, 3, 20, 4, 0)
+        self.assertFalse(self.db_path.exists())
 
 
 class EmptyWarehouseTests(WarehouseDirMixin, TestCase):

@@ -1,8 +1,9 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
 from django.conf import settings
+from django.utils import timezone
 
 from dealership.formatting import peso, when
 
@@ -122,8 +123,9 @@ def load_report_data():
 
     last_refreshed = ""
     if not runs.empty:
-        # Stored as UTC text.
-        last_refreshed = when(datetime.fromisoformat(runs.iloc[0]["refreshed_at"]))
+        # Stored as UTC text, shown in the site's time zone.
+        refreshed_at = datetime.fromisoformat(runs.iloc[0]["refreshed_at"]).replace(tzinfo=UTC)
+        last_refreshed = when(timezone.localtime(refreshed_at))
 
     return {
         "kpis": kpis,

@@ -10,5 +10,7 @@ sources:
       - name: customers
       - name: cars
       - name: sales
+      - name: refresh
+        description: One row with the start of this refresh in UTC and the site's TIME_ZONE.
       - name: source_totals
         description: Totals read from the app database in the same snapshot as the rows.

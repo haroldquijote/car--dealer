@@ -52,9 +52,23 @@ models:
                 to: ref('stg_managers')
                 field: manager_id
 
+  - name: stg_refresh
+    description: One row with the dealership's time zone and the month of this refresh.
+    columns:
+      - name: refresh_month
+        data_tests: [unique, not_null]
+
   - name: sales
     description: One row per sale with car, customer, agent and manager details.
+    columns:
+      - name: sold_at
+        description: UTC.
+      - name: sold_date
+        description: In the dealership's time zone.
+      - name: sold_month
+        description: In the dealership's time zone.
   - name: monthly_sales
+    description: Every month from the first sale to the month of the refresh, with zeros where nothing sold.
   - name: sales_by_make
   - name: agent_performance
   - name: inventory_summary
