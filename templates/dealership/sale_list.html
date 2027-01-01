@@ -18,7 +18,7 @@
     {% for sale in sales %}
       <tr>
         <td>{{ sale.car }}{% if sale.is_cancelled %} <span class="status">Cancelled</span>{% endif %}</td>
-        <td><a href="{% url 'dealership:customer_detail' pk=sale.customer.pk %}">{{ sale.customer }}</a></td>
+        <td>{% if sale.customer_link %}<a href="{% url 'dealership:customer_detail' pk=sale.customer.pk %}">{{ sale.customer }}</a>{% else %}{{ sale.customer }}{% endif %}</td>
         <td>{{ sale.agent }}</td>
         <td class="price">{{ sale.sale_price|peso }}</td>
         <td>{{ sale.sold_at|when }}</td>

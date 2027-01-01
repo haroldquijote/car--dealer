@@ -2,7 +2,11 @@ from django.contrib import admin, messages
 from django.db import transaction
 from django.shortcuts import redirect
 
-from .models import Agent, Car, CarPhoto, Customer, Manager, Sale
+from .access import ThrottledAdminLoginForm
+from .models import Agent, Car, CarPhoto, Customer, FailedLogin, Manager, Sale
+
+# The admin login counts wrong tries the same way as the site login.
+admin.site.login_form = ThrottledAdminLoginForm
 
 
 class CarPhotoInline(admin.TabularInline):
@@ -20,10 +24,16 @@ class ManagerAdmin(admin.ModelAdmin):
 
 @admin.register(Agent)
 class AgentAdmin(admin.ModelAdmin):
-    list_display = ("name", "manager", "email", "phone", "is_active")
+    list_display = ("name", "manager", "email", "phone", "is_active", "user")
     list_filter = ("manager", "is_active")
     search_fields = ("name", "email", "phone")
-    list_select_related = ("manager",)
+    list_select_related = ("manager", "user")
+
+    def get_readonly_fields(self, request, obj=None):
+        # Which login an agent uses decides what that person can see, so only a superuser sets it.
+        if request.user.is_superuser:
+            return ()
+        return ("user",)
 
 
 @admin.register(Customer)
@@ -119,3 +129,17 @@ def _is_pk(value):
     # Digits only, and few enough to fit the database integer. Anything else is left for the
     # form to reject, rather than failing in the database.
     return value.isdecimal() and len(value) <= 18
+
+
+@admin.register(FailedLogin)
+class FailedLoginAdmin(admin.ModelAdmin):
+    # A login blocked after wrong tries is cleared by deleting its rows here.
+    list_display = ("username", "failed_at", "blocked_until")
+    search_fields = ("username",)
+    ordering = ("-failed_at",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

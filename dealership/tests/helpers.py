@@ -1,9 +1,20 @@
 import tempfile
 from io import BytesIO
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from PIL import Image
+
+
+def make_login(username, *, manager=False):
+    """A login with the password "pass12345". A manager is in the Managers group."""
+    user = get_user_model().objects.create_user(username, password="pass12345")
+    if manager:
+        group, _ = Group.objects.get_or_create(name="Managers")
+        user.groups.add(group)
+    return user
 
 
 def make_image(name="car.jpg", color="red"):

@@ -93,11 +93,52 @@ is published, and `/reports/` still shows the previous data. The app database is
 - **Several sales for one customer:** once all of a run of their sales is cancelled, in any order, the customer ends with the agent from before the first of them, unless staff changed the customer's agent in between.
 - **Two sales at once:** if two people try to sell the same car at once, the second sees "This car is already marked as sold." on the form, with nothing else changed.
 - **Cancelled sales are locked:** the admin shows them read-only, even to a superuser. A sale that counts can still be corrected.
-- **Managers:** a login is a manager if it is in the *Managers* group, or is an active superuser. To make a login a manager, open the admin, go to Users, pick the login, and add it to the *Managers* group. The group is created by the migration with nobody in it.
+- **Managers:** a login is a manager if it is in the *Managers* group, or is an active superuser. To make a login a manager, open the admin, go to Users, pick the login, and add it to the *Managers* group. The group is created by the migration with nobody in it. Roles are explained in *Staff logins and roles* below.
 - **Rollback limit:** migrations `0003` (remembered agents) and `0002` (cancellations) can be reversed only while no sale has ever been cancelled. The reverse is refused otherwise, and nothing is changed. Migrating back to `0001` is refused at `0003`, before anything is dropped. Take a backup before deploying them.
 - **CD-20a image:** rolling it back does not reverse the migrations. It cancels sales and handles cancelled sales correctly, but when it cancels a sale it does not return the customer's agent. It runs on the `0003` schema.
 - **Image from before CD-20a:** it cannot cancel sales, and it treats a cancelled sale as a sale that counts: its car stays locked as Sold in the car form, and the car page of a resold car returns an error. Recording a sale still works for cars that were never cancelled, but a car with a cancelled sale is refused with "Sale with this Car already exists".
 - **Remembered agents:** an agent that a sale remembers (as its earlier agent, or as the agent it gave the customer) can't be deleted, because the sale protects it. Staff can see these fields in the admin, read-only, but can't edit them.
+
+## Staff logins and roles
+
+Each person signs in with their own login. What a login can do depends on its role:
+
+| | Agent | Manager |
+|---|---|---|
+| See cars | All | All |
+| Add or edit cars, prices and photos | No | Yes |
+| See sales | Their own | All |
+| Record a sale | Under their own name, for cars assigned to them, to their own customers | For any active agent assigned to the car |
+| Cancel a sale | No | Yes |
+| See and edit customers | Their own | All |
+| Add a customer | Yes, always as their own | Yes, for any agent |
+| Change a customer's agent | No | Yes |
+| See reports | No | Yes |
+
+- **Manager:** a login in the *Managers* group, or an active superuser. Managers see everything, not only their own team.
+- **Agent:** a login linked to one active agent. The link is the *Login* field on the agent's page in the admin. One login is linked to at most one agent.
+- **No role:** a login that is neither sees only a "Not set up yet" page, on every page including reports and photos. It can still log out. Making an agent inactive stops its login on the next page.
+- **Other people's records:** an agent opening another agent's customer or sale gets "not found", so it does not reveal that the record exists. Manager-only pages show "Managers only".
+- **Sold cars:** an agent sees that a car is sold. The buyer, price and sale link show only for the agent's own sale.
+- **Customers who changed agent:** the earlier agent still sees its own sale, with the customer's name but no link. An agent sees only the sales it made on a customer's page.
+- **Customers already in the system:** a phone number matches however it is typed (`0917...`, `+63 917...`, `63917...`, with spaces, dashes or brackets), and an email matches in capitals or small letters. An agent who adds or edits a customer that matches another customer is refused: "A customer with this phone number or email is already in the system. Please ask a manager." The message does not say who the customer is. A manager sees a warning and can press *Save anyway* on the same form, because family members can share a number. Agents must enter a phone number or an email.
+- **Failed logins:** after 5 wrong passwords for one username within 15 minutes, that username is blocked for 15 minutes, even with the right password. This covers the site login and the admin login. The message is the same whether or not the username exists. The count is kept in the `FailedLogin` table (names only, never passwords) so both server processes share it. A superuser clears a block in the admin, under *Failed logins*, by deleting the rows.
+- **Passwords:** the "forgot password" pages are removed, because the site has no email set up. Logging in, logging out and changing your own password still work. A superuser resets a password in the admin.
+- **Admin:** the admin does not follow these rules. Agent logins must not have *Staff status*.
+
+### Set up an agent login
+
+1. Open the admin, go to **Users**, and choose **Add user**. Enter a username and a password. Leave *Staff status* off.
+2. Go to **Agents**, open the agent, and pick the user in the **Login** field. Save. The agent must be active. Only a superuser can change this field.
+3. Sign in as that user. The dashboard shows the agent's own recent sales.
+
+To unlink a login, clear **Login** on the agent. A login that is not a manager and is not linked to an agent stops working until it is linked. A superuser login is not affected.
+
+### Rollback
+
+1. Turn off the agent logins first. In the admin, go to **Users**, open each agent's login, and untick **Active**. Deactivate these users; do not delete them, and keep them deactivated while the older version runs. The older version has no role limits, so a working agent login would see everything. Clearing **Login** on the agent or making the agent inactive does not protect anything on the older version.
+2. Revert the commit. The older version runs with the new column and table in place, so migration `0004` can stay.
+3. Reversing `0004` deletes the links between logins and agents and the failed-login table. Nothing else of value is lost.
 
 ## Layout
 
@@ -137,7 +178,7 @@ ruff check .
 `seed_demo` skips a database that already has data. To replace older demo cars with the ones that have real photos,
 run `python manage.py seed_demo --reset`. It **deletes all dealership data first**, so use it only on a local or demo setup.
 
-Browser tests start a throwaway Docker stack (production settings) and remove it afterwards:
+Browser tests start a throwaway Docker stack (production settings) and remove it afterwards. The stack gets a superuser (the manager login) and an agent login linked to one seeded agent, both with test-only passwords. `python scripts/e2e.py up` leaves the stack running and prints both logins:
 
 ```powershell
 pip install -r requirements-e2e.txt

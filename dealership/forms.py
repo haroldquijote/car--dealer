@@ -1,9 +1,16 @@
 from django import forms
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.forms import inlineformset_factory
 
-from .models import Agent, Car, CarPhoto, Customer, Sale
+from .access import (
+    DUPLICATE_AGENT_MESSAGE,
+    DUPLICATE_MANAGER_MESSAGE,
+    is_manager,
+    recording_agent,
+)
+from .models import Agent, Car, CarPhoto, Customer, Sale, normalize_phone
 
 
 class CarForm(forms.ModelForm):
@@ -149,12 +156,61 @@ class CustomerForm(forms.ModelForm):
             "notes": forms.Textarea(attrs={"rows": 2}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
+        self.is_manager = is_manager(user)
+        # Set for an agent login: the customer is always recorded under that agent.
+        self.own_agent = recording_agent(user)
+        # Set when a manager is warned about a match and may press "Save anyway".
+        self.duplicate_warning = False
+        if self.own_agent is not None:
+            # Fixed to the login. The field stays, hidden and limited to this agent, so that a
+            # form naming another agent is refused rather than quietly changed.
+            agent_field = self.fields["agent"]
+            agent_field.queryset = Agent.objects.filter(pk=self.own_agent.pk)
+            agent_field.required = False
+            agent_field.widget = forms.HiddenInput()
+            self.initial["agent"] = self.own_agent.pk
+            if self.instance.pk is None:
+                self.instance.agent = self.own_agent
+            return
+        if not self.is_manager:
+            # No role, no choices. The middleware stops this login first; this is a second layer.
+            self.fields["agent"].queryset = Agent.objects.none()
+            return
         # Active agents, plus the customer's current agent, so editing keeps them.
         self.fields["agent"].queryset = Agent.objects.filter(
             Q(is_active=True) | Q(pk=self.instance.agent_id)
         )
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.errors:
+            return cleaned
+        if self.own_agent is not None:
+            cleaned["agent"] = self.own_agent
+        phone = cleaned.get("phone", "")
+        email = (cleaned.get("email") or "").strip()
+        if self.own_agent is not None and not (normalize_phone(phone) or email):
+            raise ValidationError("Enter a phone number or an email address.")
+        self._check_duplicates(phone, email)
+        return cleaned
+
+    def _check_duplicates(self, phone, email):
+        matches = Customer.objects.duplicates_of(
+            phone=phone, email=email, exclude_pk=self.instance.pk
+        )
+        if not matches.exists():
+            return
+        # The message never says who the other customer is or whose they are.
+        if self.own_agent is not None:
+            raise ValidationError(DUPLICATE_AGENT_MESSAGE)
+        # Family members can share a number, so a manager may save anyway. Only a manager's
+        # "allow_duplicate" is honoured; the view shows that button only to managers.
+        if self.is_manager and self.data.get("allow_duplicate") == "1":
+            return
+        self.duplicate_warning = True
+        raise ValidationError(DUPLICATE_MANAGER_MESSAGE)
 
 
 class CancelSaleForm(forms.Form):
@@ -202,12 +258,29 @@ class SaleForm(forms.ModelForm):
             ),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["car"].queryset = Car.objects.filter(
-            status__in=[Car.Status.AVAILABLE, Car.Status.RESERVED]
-        )
-        self.fields["agent"].queryset = Agent.objects.filter(is_active=True)
+        free_cars = [Car.Status.AVAILABLE, Car.Status.RESERVED]
+        # Set for an agent login: the sale is recorded under that agent, for its own customers and
+        # cars. The agent field accepts only that agent, so a form naming another is refused.
+        own_agent = recording_agent(user)
+        self.own_agent = own_agent
+        if own_agent is not None:
+            # The agent is fixed to the login: hidden, and it accepts only this agent.
+            agent_field = self.fields["agent"]
+            agent_field.queryset = Agent.objects.filter(pk=own_agent.pk)
+            agent_field.required = False
+            agent_field.widget = forms.HiddenInput()
+            self.initial["agent"] = own_agent.pk
+            self.fields["car"].queryset = own_agent.cars.filter(status__in=free_cars)
+            self.fields["customer"].queryset = own_agent.customers.all()
+        elif is_manager(user):
+            self.fields["car"].queryset = Car.objects.filter(status__in=free_cars)
+            self.fields["agent"].queryset = Agent.objects.filter(is_active=True)
+        else:
+            # No role, no choices. The middleware stops this login first; this is a second layer.
+            for name in ("car", "customer", "agent"):
+                self.fields[name].queryset = self.fields[name].queryset.none()
         self.fields["sold_at"].input_formats = [
             "%Y-%m-%dT%H:%M",
             *self.fields["sold_at"].input_formats,
@@ -215,6 +288,8 @@ class SaleForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
+        if self.own_agent is not None and not self.errors:
+            cleaned["agent"] = self.own_agent
         sale_price = cleaned.get("sale_price")
         if sale_price is not None and sale_price <= 0:
             self.add_error("sale_price", "Sale price must be greater than zero.")

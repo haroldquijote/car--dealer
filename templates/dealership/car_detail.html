@@ -6,10 +6,10 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <h1 class="mb-0">{{ car.year }} {{ car.make }} {{ car.model }}</h1>
   <div class="no-print">
-    {% if car.status != "sold" %}
+    {% if can_record_sale %}
       <a class="btn btn-primary" href="{% url 'dealership:sale_create' %}?car={{ car.pk }}">Record sale</a>
     {% endif %}
-    <a class="btn btn-outline-primary" href="{% url 'dealership:car_edit' pk=car.pk %}">Edit</a>
+    {% if is_manager %}<a class="btn btn-outline-primary" href="{% url 'dealership:car_edit' pk=car.pk %}">Edit</a>{% endif %}
   </div>
 </div>
 

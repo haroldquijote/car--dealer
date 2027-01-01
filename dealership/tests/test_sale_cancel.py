@@ -61,7 +61,10 @@ class SaleFixtureMixin:
             sale_price=Decimal("1300000.00"),
         )
         self.manager_user = make_user("maria", manager=True)
+        # An agent login linked to this agent: the sale is its own, so it can see it.
         self.staff_user = make_user("staff")
+        self.agent.user = self.staff_user
+        self.agent.save(update_fields=["user"])
 
     def cancel_in_db(self):
         """Mark the sale cancelled and the car available, without the service."""

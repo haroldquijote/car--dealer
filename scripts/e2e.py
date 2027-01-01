@@ -27,21 +27,68 @@ ENV = {
     "E2E_BASE_URL": f"http://localhost:{PORT}",
     "E2E_USERNAME": "e2e",
     "E2E_PASSWORD": "e2e-only-password",
+    "E2E_AGENT_USERNAME": "e2e-agent",
+    "E2E_AGENT_PASSWORD": "e2e-only-agent-password",
     "DJANGO_SUPERUSER_PASSWORD": "e2e-only-password",
 }
+
+
+# Signs an agent login in to the first seeded agent that has no login. Prints that agent's name.
+AGENT_LOGIN_CODE = """
+import os
+from django.contrib.auth import get_user_model
+from dealership.models import Agent
+agent = Agent.objects.filter(is_active=True, user__isnull=True).order_by("id").first()
+login = get_user_model().objects.create_user(
+    os.environ["E2E_AGENT_USERNAME"], password=os.environ["E2E_AGENT_PASSWORD"]
+)
+agent.user = login
+agent.save(update_fields=["user"])
+print(agent.name)
+"""
 
 
 def run(*command):
     subprocess.run(command, cwd=ROOT, env=ENV, check=True)
 
 
+def compose_command(*args):
+    return ["docker", "compose", "-p", PROJECT, "-f", "docker-compose.yml", *args]
+
+
 def compose(*args):
-    run("docker", "compose", "-p", PROJECT, "-f", "docker-compose.yml", *args)
+    run(*compose_command(*args))
 
 
 def manage(*args, env=()):
     options = [item for name in env for item in ("-e", name)]
     compose("exec", "-T", *options, "web", "python", "manage.py", *args)
+
+
+def create_agent_login():
+    """Create the agent login, linked to a seeded agent. Returns that agent's name."""
+    result = subprocess.run(
+        compose_command(
+            "exec",
+            "-T",
+            "-e",
+            "E2E_AGENT_USERNAME",
+            "-e",
+            "E2E_AGENT_PASSWORD",
+            "web",
+            "python",
+            "manage.py",
+            "shell",
+            "-c",
+            AGENT_LOGIN_CODE,
+        ),
+        cwd=ROOT,
+        env=ENV,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip().splitlines()[-1]
 
 
 def start():
@@ -55,6 +102,7 @@ def start():
         env=["DJANGO_SUPERUSER_PASSWORD"],
     )
     manage("seed_demo")
+    ENV["E2E_AGENT_NAME"] = create_agent_login()
     manage("refresh_analytics")
 
 
@@ -75,7 +123,9 @@ def main():
         if action == "up":
             keep = True
             print(f"Ready: {ENV['E2E_BASE_URL']}")
-            print(f"Demo login: {ENV['E2E_USERNAME']} / {ENV['E2E_PASSWORD']}")
+            print(f"Manager login: {ENV['E2E_USERNAME']} / {ENV['E2E_PASSWORD']}")
+            print(f"Agent login: {ENV['E2E_AGENT_USERNAME']} / {ENV['E2E_AGENT_PASSWORD']}")
+            print(f"Agent: {ENV['E2E_AGENT_NAME']}")
             return
         run(sys.executable, "-m", "unittest", "-v", "e2e.test_flows")
     except subprocess.CalledProcessError:

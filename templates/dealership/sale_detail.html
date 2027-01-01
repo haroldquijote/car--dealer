@@ -34,7 +34,7 @@
       <tbody>
         <tr><th>Car</th><td><a href="{% url 'dealership:car_detail' pk=sale.car.pk %}">{{ sale.car }}</a></td></tr>
         <tr><th>VIN</th><td><code>{{ sale.car.vin }}</code></td></tr>
-        <tr><th>Customer</th><td><a href="{% url 'dealership:customer_detail' pk=sale.customer.pk %}">{{ sale.customer }}</a></td></tr>
+        <tr><th>Customer</th><td>{% if customer_link %}<a href="{% url 'dealership:customer_detail' pk=sale.customer.pk %}">{{ sale.customer }}</a>{% else %}{{ sale.customer }}{% endif %}</td></tr>
         <tr><th>Agent</th><td>{{ sale.agent }}</td></tr>
         <tr><th>Sale price</th><td>{{ sale.sale_price|peso }}</td></tr>
         <tr><th>Sold at</th><td>{{ sale.sold_at|when }}</td></tr>

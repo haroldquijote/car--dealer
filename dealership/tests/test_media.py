@@ -1,10 +1,9 @@
-from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.test import TestCase
 
 from dealership.models import Car, CarPhoto
 
-from .helpers import TempMediaMixin
+from .helpers import TempMediaMixin, make_login
 
 
 class MediaAccessTests(TempMediaMixin, TestCase):
@@ -16,7 +15,7 @@ class MediaAccessTests(TempMediaMixin, TestCase):
         photo = CarPhoto(car=car, is_primary=True)
         photo.image.save("front.jpg", ContentFile(b"jpeg-bytes"), save=True)
         self.url = photo.image.url
-        self.user = get_user_model().objects.create_user("staff", password="pass12345")
+        self.user = make_login("staff", manager=True)
 
     def test_media_url_points_under_media_path(self):
         self.assertTrue(self.url.startswith("/media/cars/"))

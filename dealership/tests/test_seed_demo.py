@@ -2,6 +2,7 @@ import json
 import tempfile
 from io import StringIO
 
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db.models import Count
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -31,6 +32,10 @@ class SeedDemoTests(TestCase):
     def tearDown(self):
         self.override.disable()
         self.temp_dir.cleanup()
+
+    def test_seed_creates_no_logins(self):
+        call_command("seed_demo", stdout=StringIO())
+        self.assertEqual(get_user_model().objects.count(), 0)
 
     def test_seed_creates_expected_data_and_skips_when_present(self):
         call_command("seed_demo", stdout=StringIO())
