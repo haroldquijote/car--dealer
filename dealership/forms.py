@@ -22,7 +22,18 @@ from .models import (
 )
 
 
+def vin_form_field():
+    """The VIN input for the car form and the admin. The rules are in Car.clean_fields.
+
+    No max length here: a browser maxlength would cut a pasted VIN that has spaces at its ends,
+    and the model check then gives the clear message. Spaces at the ends are removed.
+    """
+    return forms.CharField(label="VIN", widget=forms.TextInput(attrs={"autocomplete": "off"}))
+
+
 class CarForm(forms.ModelForm):
+    vin = vin_form_field()
+
     class Meta:
         model = Car
         fields = [

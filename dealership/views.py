@@ -31,6 +31,7 @@ from .forms import (
     SaleForm,
 )
 from .models import Car, Customer, Reservation, Sale
+from .search import clean_query, paginate, search_cars, search_customers, search_sales
 from .services import cancel_sale, create_sale, extend_reservation, release_reservation, reserve_car
 
 
@@ -73,23 +74,25 @@ def _mark_customer_links(user, sales):
 @login_required
 def car_list(request):
     cars = Car.objects.with_reservation().prefetch_related("agents", "photos")
-    query = request.GET.get("q", "").strip()
+    query = clean_query(request.GET.get("q", ""))
     status = request.GET.get("status", "").strip()
+    if status not in Car.Status.values:
+        status = ""
     if query:
-        cars = cars.filter(
-            Q(make__icontains=query)
-            | Q(model__icontains=query)
-            | Q(vin__icontains=query)
-            | Q(color__icontains=query)
-        )
-    if status in Car.Status.values:
+        cars = search_cars(cars, query)
+    if status:
         # Filtered on the status people see, so an old Reserved label is not listed as Reserved.
         cars = cars.filter(shown_status=status)
+    # The id breaks ties, so cars with the same time keep one order from page to page.
+    paging = paginate(
+        cars.order_by("-created_at", "-id"), request.GET.get("page"), {"q": query, "status": status}
+    )
     return render(
         request,
         "dealership/car_list.html",
         {
-            "cars": cars,
+            **paging,
+            "cars": list(paging["page"]),
             "query": query,
             "status": status,
             "status_choices": Car.Status.choices,
@@ -266,9 +269,19 @@ def car_edit(request, pk):
 
 @login_required
 def sale_list(request):
-    sales = list(sales_for(request.user).select_related("car", "customer", "agent"))
-    _mark_customer_links(request.user, sales)
-    return render(request, "dealership/sale_list.html", {"sales": sales})
+    query = clean_query(request.GET.get("q", ""))
+    sales = sales_for(request.user).select_related("car", "customer", "agent")
+    if query:
+        sales = search_sales(sales, query)
+    paging = paginate(sales.order_by("-sold_at", "-id"), request.GET.get("page"), {"q": query})
+    # Only the page on screen is checked for customer links, not every sale.
+    page_sales = list(paging["page"])
+    _mark_customer_links(request.user, page_sales)
+    return render(
+        request,
+        "dealership/sale_list.html",
+        {**paging, "sales": page_sales, "query": query},
+    )
 
 
 @login_required
@@ -362,13 +375,23 @@ def sale_cancel(request, pk):
 
 @login_required
 def customer_list(request):
+    query = clean_query(request.GET.get("q", ""))
+    customers = customers_for(request.user)
+    if query:
+        # Searched before the sale count is added, so the count is not changed by a search.
+        customers = search_customers(customers, query)
     customers = (
-        customers_for(request.user)
-        .select_related("agent")
+        customers.select_related("agent")
         # Only the sales this login may see, so an agent never counts another agent's sales.
         .annotate(sale_count=Count("sales", filter=Q(sales__in=sales_for(request.user).active())))
+        .order_by("name", "id")
     )
-    return render(request, "dealership/customer_list.html", {"customers": customers})
+    paging = paginate(customers, request.GET.get("page"), {"q": query})
+    return render(
+        request,
+        "dealership/customer_list.html",
+        {**paging, "customers": list(paging["page"]), "query": query},
+    )
 
 
 @login_required

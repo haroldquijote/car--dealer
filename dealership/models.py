@@ -145,6 +145,37 @@ class Customer(models.Model):
         return self.name
 
 
+# Car details. A VIN is 17 letters and numbers, without I, O or Q. The database checks the same
+# shape (the car_vin_format constraint, added in migration 0006), so the two cannot disagree.
+VIN_LENGTH = 17
+VIN_CHARACTERS = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789"
+VIN_CHECK = r"^[A-HJ-NPR-Z0-9]{17}\Z"
+OLDEST_CAR_YEAR = 1981
+
+
+def normalize_vin(value):
+    """Capitals, with spaces at the ends removed. Done before any VIN check, uniqueness included."""
+    return (value or "").strip().upper()
+
+
+def vin_problem(vin):
+    """What is wrong with a normalised VIN, or "" when it is fine."""
+    if not vin:
+        return "Enter the VIN."
+    if len(vin) != VIN_LENGTH:
+        return f"A VIN has {VIN_LENGTH} letters and numbers. This one has {len(vin)}."
+    if any(letter in vin for letter in "IOQ"):
+        return "A VIN cannot contain the letters I, O or Q."
+    if not all(character in VIN_CHARACTERS for character in vin):
+        return "A VIN has only letters and numbers, with no spaces or symbols."
+    return ""
+
+
+def newest_car_year():
+    """Cars may be listed up to next year, because new models are sold early. Manila time."""
+    return dealership_today().year + 1
+
+
 class CarQuerySet(models.QuerySet):
     def with_reservation(self):
         """Each car, with two values that come from the one rule for Reserved.
@@ -195,11 +226,47 @@ class Car(models.Model):
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["status"])]
         constraints = [
-            models.CheckConstraint(condition=Q(price__gte=0), name="car_price_non_negative"),
+            models.CheckConstraint(condition=Q(price__gt=0), name="car_price_positive"),
+            models.CheckConstraint(
+                condition=Q(year__gte=OLDEST_CAR_YEAR), name="car_year_from_1981"
+            ),
+            models.CheckConstraint(condition=Q(vin__regex=VIN_CHECK), name="car_vin_format"),
         ]
 
     def __str__(self):
         return f"{self.year} {self.make} {self.model} ({self.vin})"
+
+    def clean_fields(self, exclude=None):
+        """The car rules. Used by the car form and the admin; the database repeats the VIN, year
+        (oldest only) and price rules. The database does not check the newest year, because it
+        moves every year. Migration 0006 checks it once, for the cars already saved.
+        """
+        skipped = set(exclude or ())
+        # Capitals before the uniqueness check that follows, so a small-letter copy of a saved
+        # VIN is a field error, not a database error.
+        self.vin = normalize_vin(self.vin)
+        errors = {}
+        try:
+            super().clean_fields(exclude={*skipped, "vin"})
+        except ValidationError as error:
+            errors = error.update_error_dict(errors)
+        # A field that already has an error gets no second message, here or from the database.
+        if "vin" not in skipped:
+            problem = vin_problem(self.vin)
+            if problem:
+                errors.setdefault("vin", []).append(ValidationError(problem))
+        if "year" not in skipped and "year" not in errors:
+            newest = newest_car_year()
+            if not OLDEST_CAR_YEAR <= self.year <= newest:
+                errors.setdefault("year", []).append(
+                    ValidationError(f"Year must be from {OLDEST_CAR_YEAR} to {newest}.")
+                )
+        if "price" not in skipped and "price" not in errors and self.price <= 0:
+            errors.setdefault("price", []).append(
+                ValidationError("Price must be greater than zero.")
+            )
+        if errors:
+            raise ValidationError(errors)
 
     def clean(self):
         # Reserved is never set by hand. A hold on the car shows it as Reserved.

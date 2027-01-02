@@ -13,7 +13,8 @@ Keep it small and finished. See `README.md` for setup and layout.
 
 ## Team
 
-The main session is the manager. The agents in `.claude/agents/` are `programmer`, `lead`, and `qa`.
+The main session is the manager. The agents in `.claude/agents/` are `programmer`, `lead`,
+`senior-lead`, and `qa`.
 If you are one of those agents, follow your own file and skip this section.
 
 - **Use the team** for changes to sales, money, permissions, or stored data. **Work alone** on styling,
@@ -25,7 +26,8 @@ If you are one of those agents, follow your own file and skip this section.
 2. Create the branch, then give `programmer` the full spec. Agents do not see this conversation.
 3. Give `lead` the spec and the branch, without your own opinion of the code.
 4. On `CHANGES`, send the problems back to `programmer`, then review again. After two failed rounds,
-   stop and tell the owner.
+   tell the owner and give `senior-lead` the spec and both reviews to fix it. Then `lead` reviews once
+   more. If that review also returns `CHANGES`, stop and ask the owner.
 5. After `APPROVED`, give `qa` the spec. On `FAIL`, return to step 2.
 6. Check the results yourself, commit, write the task log, and report what was not tested.
    The owner decides on the merge.
@@ -34,6 +36,15 @@ Run only one agent at a time in this folder, because they share its files.
 
 ## Business rules
 
+- A car's VIN is 17 letters and numbers, without I, O or Q. Small letters are saved as capitals and spaces
+  at the ends are removed. A car with no standard 17-character VIN is refused. The year is from 1981 to next
+  year (Manila time). The price is above zero. The car form, the admin and the database check these; the
+  database checks the VIN, 1981 and the price, and the form and admin also check the newest year.
+  `Car.clean_fields` is the one place for the form and admin. Migration `0006` converts `DEMO` VINs to
+  `DEM0`, and stops with a list, changing nothing, if any other saved car breaks a rule.
+- The car, customer and sales lists are searched word by word (each word must match a field, in any case),
+  and show 20 per page. A phone number matches however it is typed. An agent's search covers only its own
+  customers and sales. The shared code is `dealership/search.py`.
 - A car can have only one sale that counts. Recording a sale marks it `sold`. A manager can cancel
   that sale, which frees the car.
 - An agent may only sell cars they are assigned to (`Car.agents`).

@@ -4,6 +4,7 @@ from django.db import transaction
 from django.shortcuts import redirect
 
 from .access import ThrottledAdminLoginForm
+from .forms import vin_form_field
 from .models import Agent, Car, CarPhoto, Customer, FailedLogin, Manager, Reservation, Sale
 
 # The admin login counts wrong tries the same way as the site login.
@@ -47,6 +48,8 @@ class CustomerAdmin(admin.ModelAdmin):
 
 class CarAdminForm(forms.ModelForm):
     """Reserved is not offered. A car with an old Reserved label opens as Available."""
+
+    vin = vin_form_field()
 
     class Meta:
         model = Car

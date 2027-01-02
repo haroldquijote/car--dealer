@@ -101,6 +101,18 @@ is published, and `/reports/` still shows the previous data. The app database is
 - **Image from before CD-20a:** it cannot cancel sales, and it treats a cancelled sale as a sale that counts: its car stays locked as Sold in the car form, and the car page of a resold car returns an error. Recording a sale still works for cars that were never cancelled, but a car with a cancelled sale is refused with "Sale with this Car already exists".
 - **Remembered agents:** an agent that a sale remembers (as its earlier agent, or as the agent it gave the customer) can't be deleted, because the sale protects it. Staff can see these fields in the admin, read-only, but can't edit them.
 
+## Car details, search and pages
+
+- **VIN:** exactly 17 letters and numbers, with no I, O or Q. Spaces at the ends are removed, and small letters are saved as capitals, so a VIN typed in small letters can't add a car twice. Cars with no standard 17-character VIN (for example a surplus import with a short chassis number) can't be added. The check digit is not checked, because many cars sold outside North America don't use one.
+- **Year:** from 1981 to next year, in Manila time. Next year is allowed because new models are sold early.
+- **Price:** above zero.
+- **Where it is checked:** the car form, the admin and the database. The database checks the VIN, the year from 1981, and the price. The database does not check the newest year, because it moves every year. The form and the admin check it, and migration `0006` checks it once for the cars already saved.
+- **Search:** the car, customer and sales lists have a search box. The typed words are split on spaces, and every word must match something in the record, in any case. Cars: make, model, VIN, colour and year. Customers: name, email, phone and agent. Sales: the car's make, model, year and VIN, the customer and the agent. Cancelled sales are still listed. A phone number matches however it is typed (`0917...`, `+63 917...`, with spaces, dashes or brackets). Each group of digits is matched by itself, so `Team 2 0919 222 3333` finds Team 2 by its name and phone, and `0917 4567` finds every number that contains both parts. A typed `+63` is read as the country code, and so is `0063` or `63` before a whole number. Any other digits are matched as typed, so `634` finds a number that contains 634.
+- **Search and agents:** an agent searches only its own customers and sales. A search for another agent's record gives the same "nothing found" message as a name that does not exist.
+- **Pages:** each list shows 20 records per page, with Previous, Next and page numbers. Page links keep the search and the status filter. A new search starts at page 1. A page number that is too high shows the last page; zero, negative or not a number shows the first page.
+- **Existing cars (`0006`):** the migration checks every saved car before it changes anything. Demo cars with a VIN of `DEMO` and 13 digits become `DEM0` and the same 13 digits, and keep their sales, reservations and photos. Any other car that breaks a rule, including a year after next year, stops the update: nothing is changed, and the error lists each car and what is wrong. Correct those cars in the older version, then update again. On PostgreSQL the whole change is one transaction.
+- **Reversing `0006`** drops the three database checks. The converted demo VINs stay converted.
+
 ## Reservations
 
 A reservation holds a car for one customer for 7 days. It is made on the car page, by *Reserve*.
