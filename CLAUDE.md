@@ -36,6 +36,15 @@ Run only one agent at a time in this folder, because they share its files.
 
 ## Business rules
 
+- A car's VIN is 17 letters and numbers, without I, O or Q. Small letters are saved as capitals and spaces
+  at the ends are removed. A car with no standard 17-character VIN is refused. The year is from 1981 to next
+  year (Manila time). The price is above zero. The car form, the admin and the database check these; the
+  database checks the VIN, 1981 and the price, and the form and admin also check the newest year.
+  `Car.clean_fields` is the one place for the form and admin. Migration `0006` converts `DEMO` VINs to
+  `DEM0`, and stops with a list, changing nothing, if any other saved car breaks a rule.
+- The car, customer and sales lists are searched word by word (each word must match a field, in any case),
+  and show 20 per page. A phone number matches however it is typed. An agent's search covers only its own
+  customers and sales. The shared code is `dealership/search.py`.
 - A car can have only one sale that counts. Recording a sale marks it `sold`. A manager can cancel
   that sale, which frees the car.
 - An agent may only sell cars they are assigned to (`Car.agents`).

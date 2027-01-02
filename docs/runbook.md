@@ -232,6 +232,24 @@ dashboard, a car photo, and `/reports/`.
   A car that is held can then be sold to anyone, and cars with an old hand-set Reserved label show
   Reserved again. In the admin, open Reservations and list the ones with *ended how* empty and an end date of today or later,
   then tell the staff which cars are held and for whom before changing `WEB_IMAGE`.
+- **Car rules (`0006`, CD-27).** The migration converts demo VINs (`DEMO` and 13 digits to `DEM0` and the
+  same 13 digits), then adds three database checks: the VIN shape, a year from 1981, and a price above zero.
+  It checks every car first, and also that no year is after next year (Manila time). The database does not
+  keep checking that one. If any car breaks a rule, it stops with nothing changed, and the log lists each car
+  and what is wrong. The container then does not start. To fix it:
+  1. Read the whole list: `docker compose logs web | sed -n '/Migration 0006 stopped/,$p'`.
+  2. Put back the previous image, which has no car rules: set `WEB_IMAGE` to its tag in `.env`, then
+     `docker compose up -d --no-build web`.
+  3. Correct each listed car in that older version's car form or admin: a VIN of 17 letters and numbers with
+     no I, O or Q, in capitals; a year from 1981 to next year; a price above zero. The older version does not
+     refuse a year that is too late, so check it yourself.
+  4. Set `WEB_IMAGE` back to the `:latest` image, as in the setup step above (for example
+     `WEB_IMAGE=ghcr.io/<owner>/car-dealer:latest`). Do not remove the line: `docker-compose.aws.yml` needs it,
+     and the deploy job only replaces a line that is already there. Then deploy again. The migration runs again.
+  To undo `0006` after it has run, take a backup, then run `python manage.py migrate dealership 0005` on the
+  new image before changing `WEB_IMAGE`. It only drops the three checks. The converted demo VINs stay. While
+  `0006` stays in place, an older image shows an error page instead of a message for a bad VIN, year or
+  price, and its `seed_demo` fails.
 - Restart everything: `docker compose restart`.
 
 ## Troubleshooting

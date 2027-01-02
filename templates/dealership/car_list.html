@@ -10,7 +10,7 @@
 <form method="get" class="row g-2 align-items-end mb-3">
   <div class="col-md-5">
     <label for="id_q" class="form-label">Search</label>
-    <input type="text" name="q" id="id_q" value="{{ query }}" class="form-control" placeholder="Make, model, VIN, or color">
+    <input type="text" name="q" id="id_q" value="{{ query }}" class="form-control" placeholder="Make, model, VIN, color or year">
   </div>
   <div class="col-md-3">
     <label for="id_status" class="form-label">Status</label>
@@ -52,6 +52,7 @@
   {% endfor %}
 </ul>
 {% else %}
-<p class="text-muted">No cars found.</p>
+<p class="text-muted">{% if query %}No cars match “{{ query }}”.{% else %}No cars found.{% endif %}</p>
 {% endif %}
+{% include "includes/pagination.html" %}
 {% endblock %}

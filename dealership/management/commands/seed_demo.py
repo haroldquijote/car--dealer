@@ -211,7 +211,8 @@ class Command(BaseCommand):
                 Decimal("1000")
             )
             mileage = max(0, (now.year - year) * rng.randint(6000, 14000) + rng.randint(0, 4000))
-            vin = f"DEMO{i:013d}"
+            # 17 characters with no I, O or Q: the letter O is a zero.
+            vin = f"DEM0{i:013d}"
             car = Car.objects.create(
                 vin=vin,
                 make=make,
