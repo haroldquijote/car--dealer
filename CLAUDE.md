@@ -13,7 +13,8 @@ Keep it small and finished. See `README.md` for setup and layout.
 
 ## Team
 
-The main session is the manager. The agents in `.claude/agents/` are `programmer`, `lead`, and `qa`.
+The main session is the manager. The agents in `.claude/agents/` are `programmer`, `lead`,
+`senior-lead`, and `qa`.
 If you are one of those agents, follow your own file and skip this section.
 
 - **Use the team** for changes to sales, money, permissions, or stored data. **Work alone** on styling,
@@ -25,7 +26,8 @@ If you are one of those agents, follow your own file and skip this section.
 2. Create the branch, then give `programmer` the full spec. Agents do not see this conversation.
 3. Give `lead` the spec and the branch, without your own opinion of the code.
 4. On `CHANGES`, send the problems back to `programmer`, then review again. After two failed rounds,
-   stop and tell the owner.
+   tell the owner and give `senior-lead` the spec and both reviews to fix it. Then `lead` reviews once
+   more. If that review also returns `CHANGES`, stop and ask the owner.
 5. After `APPROVED`, give `qa` the spec. On `FAIL`, return to step 2.
 6. Check the results yourself, commit, write the task log, and report what was not tested.
    The owner decides on the merge.
